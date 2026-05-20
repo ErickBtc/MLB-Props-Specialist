@@ -82,6 +82,13 @@ def parse_playdoit_props(html: str, date: str) -> list[dict[str, Any]]:
     return props
 
 
+def is_unusable_playdoit_html(html: str) -> bool:
+    lower = html.lower()
+    cloudflare_block = "cloudflare" in lower and ("5xx" in lower or "click to reveal" in lower)
+    missing_app_root = "playdoit.mx" in lower and "data-testid=\"event\"" not in lower and "strikeouts" not in lower
+    return cloudflare_block or missing_app_root
+
+
 def fetch_playdoit_props(date: str, cache: FetchCache) -> tuple[list[dict[str, Any]], object]:
     url = os.environ.get("PLAYDOIT_URL", "https://www.playdoit.mx/")
     try:
@@ -94,6 +101,11 @@ def fetch_playdoit_props(date: str, cache: FetchCache) -> tuple[list[dict[str, A
             page.goto(url, wait_until="networkidle", timeout=60000)
             html = page.content()
             browser.close()
+        if is_unusable_playdoit_html(html):
+            result = FetchResult("playdoit", url, "error", html, "PlayDoIt page fetched but no usable props board was exposed")
+            record = cache.write_text(result, "props-error", suffix="html")
+            cache.write_processed_json([], "playdoit-props")
+            return [], record
         result = FetchResult("playdoit", url, "ok", html, "PlayDoIt browser page fetched")
         record = cache.write_text(result, "props", suffix="html")
         props = parse_playdoit_props(html, date)

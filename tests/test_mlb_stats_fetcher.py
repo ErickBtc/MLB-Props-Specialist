@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from src.fetchers.mlb_stats import build_schedule_url, normalize_schedule
+from src.fetchers.mlb_stats import build_schedule_url, normalize_schedule, team_abbreviation
 
 
 def test_build_schedule_url():
@@ -31,3 +31,8 @@ def test_normalize_schedule():
             "game_date_utc": "2026-05-20T23:10:00Z",
         }
     ]
+
+
+def test_team_abbreviation_falls_back_to_team_id():
+    assert team_abbreviation({"id": 113, "name": "Cincinnati Reds"}) == "CIN"
+    assert team_abbreviation({"id": 143, "name": "Philadelphia Phillies"}) == "PHI"

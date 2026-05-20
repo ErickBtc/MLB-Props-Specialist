@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from src.fetchers.playdoit import parse_playdoit_props
+from src.fetchers.playdoit import is_unusable_playdoit_html, parse_playdoit_props
 
 
 def test_parse_playdoit_props_fixture():
@@ -49,3 +49,8 @@ def test_parse_playdoit_props_fixture():
             "book": "playdoit",
         },
     ]
+
+
+def test_detects_unusable_cloudflare_html():
+    html = "<html><title>Cloudflare</title><body>5xx error Click to reveal</body></html>"
+    assert is_unusable_playdoit_html(html) is True

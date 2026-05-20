@@ -3,9 +3,52 @@ from __future__ import annotations
 from src.fetchers.base import FetchCache, fetch_json
 
 
+TEAM_ID_TO_ABBR = {
+    108: "LAA",
+    109: "ARI",
+    110: "BAL",
+    111: "BOS",
+    112: "CHC",
+    113: "CIN",
+    114: "CLE",
+    115: "COL",
+    116: "DET",
+    117: "HOU",
+    118: "KC",
+    119: "LAD",
+    120: "WSH",
+    121: "NYM",
+    133: "ATH",
+    134: "PIT",
+    135: "SD",
+    136: "SEA",
+    137: "SF",
+    138: "STL",
+    139: "TB",
+    140: "TEX",
+    141: "TOR",
+    142: "MIN",
+    143: "PHI",
+    144: "ATL",
+    145: "CHW",
+    146: "MIA",
+    147: "NYY",
+    158: "MIL",
+}
+
+
 def build_schedule_url(date: str) -> str:
     hydrate = "probablePitcher"
     return f"https://statsapi.mlb.com/api/v1/schedule?sportId=1&date={date}&hydrate={hydrate}"
+
+
+def team_abbreviation(team: dict) -> str:
+    if team.get("abbreviation"):
+        return str(team["abbreviation"])
+    team_id = team.get("id")
+    if team_id in TEAM_ID_TO_ABBR:
+        return TEAM_ID_TO_ABBR[team_id]
+    return str(team.get("name", ""))
 
 
 def normalize_schedule(payload: dict) -> list[dict]:
@@ -15,8 +58,8 @@ def normalize_schedule(payload: dict) -> list[dict]:
         for game in date_block.get("games", []):
             away = game.get("teams", {}).get("away", {})
             home = game.get("teams", {}).get("home", {})
-            away_team = away.get("team", {}).get("abbreviation", "")
-            home_team = home.get("team", {}).get("abbreviation", "")
+            away_team = team_abbreviation(away.get("team", {}))
+            home_team = team_abbreviation(home.get("team", {}))
             away_pitcher = away.get("probablePitcher", {})
             home_pitcher = home.get("probablePitcher", {})
             games.append(
