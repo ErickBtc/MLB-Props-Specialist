@@ -1,0 +1,2 @@
+date,game,player,team,opponent,prop_type,side,line,odds_american,book,stake_u,stake_mxn,model_prob,fair_odds_decimal,fair_odds_american,ev_pct,quant_score,market_external_score,total_score,tier,status,result,wlp,profit_u,profit_mxn,bankroll_post_mxn,error_label,clv,source_coverage,notes
+2026-05-20,NYY@BOS,Home Pitcher,BOS,NYY,pitcher_strikeouts,over,5.5,-110,playdoit,3,300,0.6,1.6667,-150,9.09,64,16,80,PRIME PROP,BET,,,,,,,,playdoit,savant,mlb_stats,Strong K matchup
