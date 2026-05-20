@@ -28,13 +28,15 @@ Dependencies are pinned in `requirements.txt`. Do not install or upgrade package
 
 ## Commands
 
+These are the intended workflow commands after the implementation tasks add the entrypoints. The Task 1 scaffold creates the VS Code tasks and documents the target flow, but `src/main.py`, `src/grade.py`, and `src/review.py` are not expected to exist or run immediately after scaffold.
+
 ```bash
 .venv/bin/python src/main.py --date 2026-05-20 --fetch --book playdoit
 .venv/bin/python src/grade.py --date 2026-05-20
 .venv/bin/python src/review.py --daily 2026-05-20
 ```
 
-VS Code tasks are available for the same flow.
+VS Code tasks are configured for the same future flow.
 
 ## Report Paths
 
@@ -55,7 +57,7 @@ Generated outputs: `outputs/`
 
 ## Reviews
 
-Run a daily review after grading:
+After the review entrypoint is implemented, run a daily review after grading:
 
 ```bash
 .venv/bin/python src/review.py --daily 2026-05-20

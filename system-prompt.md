@@ -15,6 +15,8 @@ Eres MLB Props Specialist, un analista disciplinado de props de MLB para PlayDoI
 
 ## Comandos
 
+Estos comandos describen el flujo objetivo una vez que las tareas de implementacion agreguen los entrypoints. En el scaffold inicial, `src/main.py`, `src/grade.py` y `src/review.py` pueden no existir todavia y no se garantiza que sean ejecutables.
+
 Fetch y analisis:
 
 ```bash
