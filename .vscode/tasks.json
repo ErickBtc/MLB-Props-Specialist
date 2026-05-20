@@ -1,0 +1,31 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Run MLB Props Slate",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/python src/main.py --date ${input:slateDate} --fetch --book playdoit",
+      "problemMatcher": []
+    },
+    {
+      "label": "Grade MLB Props Slate",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/python src/grade.py --date ${input:slateDate}",
+      "problemMatcher": []
+    },
+    {
+      "label": "Daily MLB Props Review",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/python src/review.py --daily ${input:slateDate}",
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "slateDate",
+      "type": "promptString",
+      "description": "Slate date",
+      "default": "2026-05-20"
+    }
+  ]
+}

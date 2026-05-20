@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+.env
+data/raw/*
+data/processed/*
+outputs/*
+reports/daily_reviews/*
+reports/weekly_reviews/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+!outputs/.gitkeep
+!reports/daily_reviews/.gitkeep
+!reports/weekly_reviews/.gitkeep
