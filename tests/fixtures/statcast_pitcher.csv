@@ -1,0 +1,6 @@
+pitcher,player_name,game_date,release_speed,description,type,events,zone,launch_speed,estimated_woba_using_speedangle,delta_run_exp
+222,Home Pitcher,2026-05-01,95.1,swinging_strike,S,strikeout,5,,,-0.1
+222,Home Pitcher,2026-05-01,94.7,called_strike,S,,3,,,-0.05
+222,Home Pitcher,2026-05-01,95.5,ball,B,,14,,,
+222,Home Pitcher,2026-05-08,96.0,swinging_strike,S,strikeout,8,,,-0.1
+222,Home Pitcher,2026-05-08,95.8,foul,S,,2,,,
