@@ -1,0 +1,24 @@
+{
+  "dates": [
+    {
+      "date": "2026-05-20",
+      "games": [
+        {
+          "gamePk": 12345,
+          "gameDate": "2026-05-20T23:10:00Z",
+          "teams": {
+            "away": {
+              "team": {"abbreviation": "NYY", "name": "New York Yankees"},
+              "probablePitcher": {"id": 111, "fullName": "Away Pitcher"}
+            },
+            "home": {
+              "team": {"abbreviation": "BOS", "name": "Boston Red Sox"},
+              "probablePitcher": {"id": 222, "fullName": "Home Pitcher"}
+            }
+          },
+          "venue": {"name": "Fenway Park"}
+        }
+      ]
+    }
+  ]
+}
