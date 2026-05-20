@@ -90,7 +90,7 @@ def is_unusable_playdoit_html(html: str) -> bool:
 
 
 def fetch_playdoit_props(date: str, cache: FetchCache) -> tuple[list[dict[str, Any]], object]:
-    url = os.environ.get("PLAYDOIT_URL", "https://www.playdoit.mx/")
+    url = os.environ.get("PLAYDOIT_URL", "https://sportsbook.playdoit.mx/")
     try:
         from playwright.sync_api import sync_playwright
 
