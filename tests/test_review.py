@@ -29,10 +29,19 @@ def test_render_daily_review():
             "tier": ["PRIME PROP"],
             "model_prob": [0.6],
             "wlp": ["W"],
+            "player": ["Example Pitcher"],
+            "side": ["over"],
+            "line": [4.5],
+            "odds_american": [120],
+            "stake_mxn": [1000.0],
             "profit_u": [2.727],
+            "profit_mxn": [1200.0],
             "error_label": ["QUANT-RIGHT"],
         }
     )
     review = render_daily_review("2026-05-20", frame)
     assert "# MLB Props Daily Review - 2026-05-20" in review
     assert "Brier Score" in review
+    assert "Net Profit: $1,200.00 MXN" in review
+    assert "Risked: $1,000.00 MXN" in review
+    assert "Example Pitcher over 4.5" in review

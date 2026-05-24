@@ -8,7 +8,7 @@ def _candidate_row(candidate: PropCandidate) -> str:
         f"| {candidate.game} | {candidate.player} | {candidate.prop_type} | {candidate.side} "
         f"{candidate.line} | {candidate.odds_american} | {candidate.model_prob:.3f} | "
         f"{candidate.ev_pct:.2f}% | {candidate.quant_score:.1f} | {candidate.market_external_score:.1f} | "
-        f"{candidate.total_score:.1f} | {candidate.tier} | {candidate.stake_u:.2f}u | {candidate.notes} |"
+        f"{candidate.total_score:.1f} | {candidate.tier} | {candidate.stake_u:.2f}u / ${candidate.stake_mxn:,.0f} MXN | {candidate.notes} |"
     )
 
 
@@ -39,7 +39,7 @@ def render_daily_report(date: str, candidates: list[PropCandidate], sources: lis
     lines.extend(f"- {candidate.player} {candidate.prop_type}: {candidate.notes}" for candidate in watchlist)
     lines.extend(["", "## Best Bets", ""])
     lines.extend(
-        f"- {candidate.tier}: {candidate.player} {candidate.side} {candidate.line} ({candidate.odds_american}) - {candidate.stake_u:.2f}u"
+        f"- {candidate.tier}: {candidate.player} {candidate.side} {candidate.line} ({candidate.odds_american}) - {candidate.stake_u:.2f}u / ${candidate.stake_mxn:,.0f} MXN"
         for candidate in best_bets
     )
     lines.extend(["", "## No-Bet Justifications", ""])

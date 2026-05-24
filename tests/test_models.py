@@ -12,7 +12,7 @@ def test_prop_candidate_tracker_row():
         side="over",
         line=5.5,
         odds_american=-110,
-        book="playdoit",
+        book="bovada",
         model_prob=0.6,
         fair_odds_decimal=1.6667,
         fair_odds_american=-150,
@@ -24,7 +24,7 @@ def test_prop_candidate_tracker_row():
         stake_u=3.0,
         stake_mxn=300.0,
         status="BET",
-        source_coverage="playdoit,savant,mlb_stats",
+        source_coverage="bovada,savant,mlb_stats",
         notes="Strong K matchup",
     )
 
@@ -34,7 +34,7 @@ def test_prop_candidate_tracker_row():
     assert row["prop_type"] == "pitcher_strikeouts"
     assert row["wlp"] == ""
     assert row["profit_mxn"] == ""
-    assert row["source_coverage"] == "playdoit,savant,mlb_stats"
+    assert row["source_coverage"] == "bovada,savant,mlb_stats"
 
 
 def test_source_record_dict():

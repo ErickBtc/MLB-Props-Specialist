@@ -1,6 +1,6 @@
 # Pitcher Prop Model
 
-The pitcher model prices strikeouts, outs/IP, hits allowed, walks, and earned runs using current PlayDoIt lines plus pitcher, opponent, park, weather, role, and market context.
+The pitcher model prices strikeouts, outs/IP, hits allowed, walks, and earned runs using current Bovada lines plus pitcher, opponent, park, weather, role, and market context.
 
 ## Strikeouts
 

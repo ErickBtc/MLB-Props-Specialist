@@ -12,8 +12,8 @@ def test_fangraphs_url():
 
 
 def test_market_score_from_price_gap():
-    assert market_score_from_price_gap(playdoit_odds=-110, consensus_odds=-130) == 6
-    assert market_score_from_price_gap(playdoit_odds=-140, consensus_odds=-110) == 1
+    assert market_score_from_price_gap(book_odds=-110, consensus_odds=-130) == 6
+    assert market_score_from_price_gap(book_odds=-140, consensus_odds=-110) == 1
 
 
 def test_weather_adjustment():

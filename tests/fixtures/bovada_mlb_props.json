@@ -1,0 +1,100 @@
+[
+  {
+    "events": [
+      {
+        "description": "Toronto Blue Jays @ New York Yankees",
+        "displayGroups": [
+          {
+            "description": "Pitcher Props",
+            "markets": [
+              {
+                "description": "Total Strikeouts - Cam Schlittler (NYY)",
+                "status": "O",
+                "outcomes": [
+                  {
+                    "description": "Over",
+                    "status": "O",
+                    "price": {
+                      "handicap": "5.5",
+                      "american": "-150"
+                    }
+                  },
+                  {
+                    "description": "Under",
+                    "status": "O",
+                    "price": {
+                      "handicap": "5.5",
+                      "american": "+115"
+                    }
+                  }
+                ]
+              },
+              {
+                "description": "Total Pitcher Outs - Cam Schlittler (NYY)",
+                "status": "O",
+                "outcomes": [
+                  {
+                    "description": "Over",
+                    "status": "O",
+                    "price": {
+                      "handicap": "16.5",
+                      "american": "EVEN"
+                    }
+                  },
+                  {
+                    "description": "Under",
+                    "status": "O",
+                    "price": {
+                      "handicap": "16.5",
+                      "american": "-130"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "description": "Player Props",
+            "markets": [
+              {
+                "description": "Player to hit a Home Run",
+                "status": "O",
+                "outcomes": [
+                  {
+                    "description": "Aaron Judge (NYY)",
+                    "status": "O",
+                    "price": {
+                      "american": "+240"
+                    }
+                  }
+                ]
+              },
+              {
+                "description": "Total Bases - Aaron Judge (NYY)",
+                "status": "O",
+                "outcomes": [
+                  {
+                    "description": "Over",
+                    "status": "O",
+                    "price": {
+                      "handicap": "1.5",
+                      "american": "+110"
+                    }
+                  },
+                  {
+                    "description": "Under",
+                    "status": "O",
+                    "price": {
+                      "handicap": "1.5",
+                      "american": "-145"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

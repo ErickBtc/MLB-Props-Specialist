@@ -9,7 +9,6 @@ cd "MLB Props Specialist"
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
-python -m playwright install chromium
 cp .env.example .env
 ```
 
@@ -18,7 +17,7 @@ Dependencies are pinned in `requirements.txt`. Do not install or upgrade package
 ## Daily Flow
 
 1. Update bankroll and open props tracker.
-2. Fetch PlayDoIt lines first.
+2. Fetch Bovada lines first.
 3. Load supporting market and player context sources.
 4. Score props with the pitcher model and batter beta constraints.
 5. Place only qualifying bets within tier and exposure caps.
@@ -31,7 +30,7 @@ Dependencies are pinned in `requirements.txt`. Do not install or upgrade package
 These commands are available in the project CLI.
 
 ```bash
-.venv/bin/python src/main.py --date 2026-05-20 --fetch --book playdoit
+.venv/bin/python src/main.py --date 2026-05-20 --fetch --book bovada
 .venv/bin/python src/grade.py --date 2026-05-20
 .venv/bin/python src/review.py --daily 2026-05-20
 ```
@@ -48,7 +47,7 @@ Generated outputs: `outputs/`
 
 ## Core Rules
 
-- PlayDoIt is the official book for available lines and bet placement decisions.
+- Bovada is the official book for available lines and bet placement decisions.
 - Fetch first. Do not price stale, guessed, or manually invented lines.
 - Quant signal leads the process; narrative context is secondary.
 - Never fabricate data, lines, odds, results, injuries, weather, or source coverage.

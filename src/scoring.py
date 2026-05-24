@@ -5,9 +5,9 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Coverage:
-    has_playdoit_line: bool
+    has_book_line: bool
     has_pitcher_confirmed: bool
-    has_savant: bool
+    has_stat_context: bool
     has_odds: bool
 
 
@@ -43,12 +43,12 @@ class ScoreResult:
 
 def _coverage_block_reason(coverage: Coverage) -> str:
     missing: list[str] = []
-    if not coverage.has_playdoit_line:
-        missing.append("missing PlayDoIt line")
+    if not coverage.has_book_line:
+        missing.append("missing book line")
     if not coverage.has_pitcher_confirmed:
         missing.append("missing confirmed pitcher")
-    if not coverage.has_savant:
-        missing.append("missing Savant data")
+    if not coverage.has_stat_context:
+        missing.append("missing stat context")
     if not coverage.has_odds:
         missing.append("missing current odds")
     return ", ".join(missing)

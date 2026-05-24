@@ -2,7 +2,7 @@
 
 ## Active Rules
 
-- PlayDoIt is the official book.
+- Bovada is the official book.
 - Fetch-first before any recommendation.
 - No fabricated data.
 - Quant-first scoring.

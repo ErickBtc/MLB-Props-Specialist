@@ -7,8 +7,8 @@ from src.scoring import (
 )
 
 
-def test_data_gate_blocks_missing_playdoit_line():
-    coverage = Coverage(has_playdoit_line=False, has_pitcher_confirmed=True, has_savant=True, has_odds=True)
+def test_data_gate_blocks_missing_book_line():
+    coverage = Coverage(has_book_line=False, has_pitcher_confirmed=True, has_stat_context=True, has_odds=True)
     result = score_prop(
         ScoreInput(
             projection_edge_pts=30,
@@ -29,11 +29,11 @@ def test_data_gate_blocks_missing_playdoit_line():
     )
     assert result.status == "NO BET"
     assert result.tier == "NO BET"
-    assert "missing PlayDoIt line" in result.reason
+    assert "missing book line" in result.reason
 
 
 def test_prime_prop_classification():
-    coverage = Coverage(has_playdoit_line=True, has_pitcher_confirmed=True, has_savant=True, has_odds=True)
+    coverage = Coverage(has_book_line=True, has_pitcher_confirmed=True, has_stat_context=True, has_odds=True)
     result = score_prop(
         ScoreInput(
             projection_edge_pts=30,
@@ -60,7 +60,7 @@ def test_prime_prop_classification():
 
 
 def test_low_quant_cannot_be_saved_by_market():
-    coverage = Coverage(has_playdoit_line=True, has_pitcher_confirmed=True, has_savant=True, has_odds=True)
+    coverage = Coverage(has_book_line=True, has_pitcher_confirmed=True, has_stat_context=True, has_odds=True)
     result = score_prop(
         ScoreInput(
             projection_edge_pts=30,

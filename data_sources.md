@@ -2,7 +2,7 @@
 
 ## Source Hierarchy
 
-1. PlayDoIt: book oficial para lineas, cuotas y disponibilidad.
+1. Bovada: book oficial para lineas, cuotas y disponibilidad.
 2. MLB official data: schedule, probable pitchers, box scores, player stats and game status.
 3. Public market references: alternate books or odds screens for movement context only.
 4. Team and beat sources: lineup, injury and role context.
@@ -14,7 +14,7 @@ Fetcher modules belong in `src/fetchers/`.
 
 Expected fetcher categories:
 
-- PlayDoIt props and odds.
+- Bovada props and odds.
 - MLB schedule and game metadata.
 - Probable pitchers and lineups.
 - Player and team stat context.

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from src.fetchers.base import FetchCache, fetch_json
 
 
@@ -40,6 +42,10 @@ TEAM_ID_TO_ABBR = {
 def build_schedule_url(date: str) -> str:
     hydrate = "probablePitcher"
     return f"https://statsapi.mlb.com/api/v1/schedule?sportId=1&date={date}&hydrate={hydrate}"
+
+
+def build_pitcher_season_stats_url(pitcher_id: int, season: str) -> str:
+    return f"https://statsapi.mlb.com/api/v1/people/{pitcher_id}/stats?stats=season&group=pitching&season={season}"
 
 
 def team_abbreviation(team: dict) -> str:
@@ -87,3 +93,40 @@ def fetch_schedule(date: str, cache: FetchCache) -> tuple[list[dict], object]:
     games = normalize_schedule(result.payload) if result.status == "ok" else []
     cache.write_processed_json(games, "schedule")
     return games, record
+
+
+def _probable_pitcher_ids(schedule: list[dict[str, Any]]) -> dict[int, str]:
+    pitchers: dict[int, str] = {}
+    for game in schedule:
+        for side in ("away", "home"):
+            pitcher_id = game.get(f"{side}_pitcher_id")
+            pitcher_name = game.get(f"{side}_pitcher")
+            if pitcher_id and pitcher_name:
+                pitchers[int(pitcher_id)] = str(pitcher_name)
+    return pitchers
+
+
+def normalize_pitcher_season_stats(payload: dict[str, Any]) -> dict[str, Any]:
+    stats = payload.get("stats", [])
+    if not stats:
+        return {}
+    splits = stats[0].get("splits", [])
+    if not splits:
+        return {}
+    return dict(splits[0].get("stat", {}))
+
+
+def fetch_pitcher_season_stats(schedule: list[dict[str, Any]], cache: FetchCache, season: str) -> tuple[dict[int, dict[str, Any]], list[object]]:
+    pitcher_stats: dict[int, dict[str, Any]] = {}
+    records: list[object] = []
+    for pitcher_id in sorted(_probable_pitcher_ids(schedule)):
+        url = build_pitcher_season_stats_url(pitcher_id, season)
+        result = fetch_json(url, source="mlb_stats", timeout=20)
+        record = cache.write_json(result, f"pitcher-{pitcher_id}-season")
+        records.append(record)
+        if result.status == "ok":
+            normalized = normalize_pitcher_season_stats(result.payload)
+            if normalized:
+                pitcher_stats[pitcher_id] = normalized
+    cache.write_processed_json(pitcher_stats, "pitcher-season-stats")
+    return pitcher_stats, records

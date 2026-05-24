@@ -26,7 +26,7 @@ def test_cache_writes_raw_json_and_source_log(tmp_path):
 def test_cache_writes_raw_text(tmp_path):
     cache = FetchCache(root=tmp_path, date="2026-05-20")
     result = FetchResult(
-        source="playdoit",
+        source="sample_source",
         url="https://example.test",
         status="ok",
         payload="<html>props</html>",
@@ -36,4 +36,4 @@ def test_cache_writes_raw_text(tmp_path):
     record = cache.write_text(result, "props", suffix="html")
 
     assert record.raw_path.endswith("2026-05-20-props.html")
-    assert (tmp_path / "raw" / "playdoit" / "2026-05-20-props.html").read_text() == "<html>props</html>"
+    assert (tmp_path / "raw" / "sample_source" / "2026-05-20-props.html").read_text() == "<html>props</html>"

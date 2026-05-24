@@ -26,13 +26,45 @@ def summarize_by_prop_type(frame: pd.DataFrame) -> dict[str, dict]:
     return summary
 
 
+def _money(value: float) -> str:
+    sign = "-" if value < 0 else ""
+    return f"{sign}${abs(value):,.2f} MXN"
+
+
+def _numeric_sum(frame: pd.DataFrame, column: str) -> float:
+    if column not in frame:
+        return 0.0
+    return round(float(frame[column].fillna(0).astype(float).sum()), 2)
+
+
+def _pick_detail_lines(day: pd.DataFrame) -> list[str]:
+    if day.empty:
+        return ["- No picks graded."]
+    lines: list[str] = []
+    for row in day.to_dict("records"):
+        error_label = row.get("error_label")
+        error_suffix = f" / error: {error_label}" if isinstance(error_label, str) and error_label else ""
+        lines.append(
+            f"- {row.get('wlp', '')}: {row.get('player', '')} {row.get('side', '')} {row.get('line', '')} "
+            f"({row.get('odds_american', '')}) / {row.get('tier', '')} / stake {_money(float(row.get('stake_mxn') or 0))} "
+            f"/ profit {_money(float(row.get('profit_mxn') or 0))}{error_suffix}"
+        )
+    return lines
+
+
 def render_daily_review(date: str, frame: pd.DataFrame) -> str:
     day = frame[frame["date"] == date].copy()
     summary = summarize_by_prop_type(day) if not day.empty else {}
+    risked_mxn = _numeric_sum(day, "stake_mxn")
+    profit_mxn = _numeric_sum(day, "profit_mxn")
+    profit_u = _numeric_sum(day, "profit_u")
     lines = [
         f"# MLB Props Daily Review - {date}",
         "",
         f"- Picks graded: {len(day)}",
+        f"- Risked: {_money(risked_mxn)}",
+        f"- Net Profit: {_money(profit_mxn)}",
+        f"- Net Units: {profit_u:+.3f}u",
         f"- Brier Score: {brier_score(day):.5f}",
         "",
         "## By Prop Type",
@@ -44,6 +76,8 @@ def render_daily_review(date: str, frame: pd.DataFrame) -> str:
     if "error_label" in day:
         labels = day["error_label"].fillna("").value_counts()
         lines.extend(f"- {label}: {count}" for label, count in labels.items() if label)
+    lines.extend(["", "## Pick Details", ""])
+    lines.extend(_pick_detail_lines(day))
     lines.extend(
         [
             "",

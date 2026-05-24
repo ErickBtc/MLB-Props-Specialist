@@ -13,7 +13,7 @@ def test_render_daily_report_contains_required_sections():
         side="over",
         line=5.5,
         odds_american=-110,
-        book="playdoit",
+        book="bovada",
         model_prob=0.6,
         fair_odds_decimal=1.6667,
         fair_odds_american=-150,
@@ -23,17 +23,17 @@ def test_render_daily_report_contains_required_sections():
         total_score=80,
         tier="PRIME PROP",
         stake_u=3,
-        stake_mxn=300,
+        stake_mxn=1000,
         status="BET",
-        source_coverage="playdoit,savant,mlb_stats",
+        source_coverage="bovada,savant,mlb_stats",
         notes="Strong K matchup",
     )
     source = SourceRecord(
-        "playdoit",
-        "https://playdoit.test",
+        "bovada",
+        "https://bovada.test",
         "2026-05-20T12:00:00-06:00",
         "ok",
-        "data/raw/playdoit.html",
+        "data/raw/bovada.json",
         "page fetched",
     )
 
@@ -42,4 +42,5 @@ def test_render_daily_report_contains_required_sections():
     assert "# MLB Props Report - 2026-05-20" in report
     assert "## Best Bets" in report
     assert "Home Pitcher" in report
+    assert "$1,000 MXN" in report
     assert "## Source Log" in report

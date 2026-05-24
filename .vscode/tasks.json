@@ -4,7 +4,7 @@
     {
       "label": "Run MLB Props Slate",
       "type": "shell",
-      "command": "${workspaceFolder}/.venv/bin/python src/main.py --date ${input:slateDate} --fetch --book playdoit",
+      "command": "${workspaceFolder}/.venv/bin/python src/main.py --date ${input:slateDate} --fetch --book bovada",
       "problemMatcher": []
     },
     {
