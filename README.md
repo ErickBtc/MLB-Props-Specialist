@@ -14,15 +14,18 @@ cp .env.example .env
 
 Dependencies are pinned in `requirements.txt`. Do not install or upgrade packages outside the virtual environment.
 
+Runtime bankroll, stake, exposure and freshness defaults live in `config.json`.
+Default bet sizes are explicit by tier: PRIME $1,000 MXN, STRONG $500 MXN, LEAN $300 MXN.
+
 ## Daily Flow
 
 1. Update bankroll and open props tracker.
 2. Fetch Bovada lines first.
 3. Load supporting market and player context sources.
-4. Score props with the pitcher model and batter beta constraints.
+4. Score props with pitcher and batter core model guardrails.
 5. Place only qualifying bets within tier and exposure caps.
-6. Save outputs and daily notes.
-7. Grade results after games finish.
+6. Save the report, candidate snapshots and optional tracker rows.
+7. Auto-grade BET and WATCH rows after games finish.
 8. Run the daily review and append lessons.
 
 ## Commands
@@ -30,8 +33,8 @@ Dependencies are pinned in `requirements.txt`. Do not install or upgrade package
 These commands are available in the project CLI.
 
 ```bash
-.venv/bin/python src/main.py --date 2026-05-20 --fetch --book bovada
-.venv/bin/python src/grade.py --date 2026-05-20
+.venv/bin/python src/main.py --date 2026-05-20 --fetch --book bovada --append-tracker
+.venv/bin/python src/grade.py --date 2026-05-20 --auto
 .venv/bin/python src/review.py --daily 2026-05-20
 ```
 
@@ -45,18 +48,23 @@ Weekly reviews: `reports/weekly_reviews/`
 
 Generated outputs: `outputs/`
 
+Candidate snapshots: `data/processed/YYYY-MM-DD-candidate-snapshots.json`
+
 ## Core Rules
 
 - Bovada is the official book for available lines and bet placement decisions.
 - Fetch first. Do not price stale, guessed, or manually invented lines.
 - Quant signal leads the process; narrative context is secondary.
 - Never fabricate data, lines, odds, results, injuries, weather, or source coverage.
+- Every best bet must show its rationale: projection vs line, model probability, fair odds, EV, scores, source coverage and risk notes.
 - Track every bet in `props_tracker.csv`.
-- Respect bankroll, daily exposure, player exposure, and batter beta caps.
+- Respect bankroll, daily exposure, player exposure, game/team exposure, and correlation caps.
+- Stale Bovada snapshots warn in the report; they do not block recommendations.
+- Batter props are core candidates with volatility and sample-size guardrails, and are separated from pitcher core performance in reviews.
 
 ## Reviews
 
-After the review entrypoint is implemented, run a daily review after grading:
+Run a daily review after grading:
 
 ```bash
 .venv/bin/python src/review.py --daily 2026-05-20

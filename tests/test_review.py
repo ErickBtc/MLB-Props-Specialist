@@ -1,6 +1,6 @@
 import pandas as pd
 
-from src.review import brier_score, render_daily_review, summarize_by_prop_type
+from src.review import brier_score, render_daily_review, render_weekly_review, summarize_by_prop_type
 
 
 def test_brier_score():
@@ -45,3 +45,118 @@ def test_render_daily_review():
     assert "Net Profit: $1,200.00 MXN" in review
     assert "Risked: $1,000.00 MXN" in review
     assert "Example Pitcher over 4.5" in review
+
+
+def test_render_daily_review_includes_roi_calibration_and_core_split():
+    frame = pd.DataFrame(
+        {
+            "date": ["2026-05-20", "2026-05-20"],
+            "prop_type": ["pitcher_strikeouts", "batter_total_bases"],
+            "tier": ["LEAN PROP", "WATCH"],
+            "status": ["BET", "WATCH"],
+            "model_prob": [0.6, 0.0],
+            "wlp": ["W", "L"],
+            "player": ["Example Pitcher", "Example Batter"],
+            "side": ["over", "over"],
+            "line": [4.5, 1.5],
+            "odds_american": [120, 110],
+            "stake_mxn": [100.0, 0.0],
+            "profit_u": [1.2, 0.0],
+            "profit_mxn": [120.0, 0.0],
+            "error_label": ["", "BETA-WATCH"],
+            "source_coverage": ["bovada,mlb_stats", "bovada"],
+            "notes": ["", "stale warning"],
+        }
+    )
+
+    review = render_daily_review("2026-05-20", frame)
+
+    assert "ROI: 120.00%" in review
+    assert "## Core Split" in review
+    assert "- Pitcher core: 1-0-0 / 1.2u" in review
+    assert "- Batter core: 0-0-0 / 0.0u" in review
+    assert "## Calibration" in review
+    assert "0.60-0.69: 1-0 / avg model 0.600" in review
+    assert "## Source Coverage" in review
+    assert "- Excluded WATCH rows: 1" in review
+
+
+def test_render_daily_review_excludes_open_bets_and_watch_rows_from_metrics():
+    frame = pd.DataFrame(
+        {
+            "date": ["2026-05-23", "2026-05-23", "2026-05-23"],
+            "prop_type": ["pitcher_strikeouts", "pitcher_strikeouts", "batter_total_bases"],
+            "tier": ["STRONG PROP", "STRONG PROP", "WATCH"],
+            "status": ["BET", "BET", "WATCH"],
+            "model_prob": [0.58, 0.57, 0.0],
+            "wlp": ["W", "", ""],
+            "player": ["Taj Bradley", "Chase Petty", "Example Batter"],
+            "side": ["over", "under", "over"],
+            "line": [4.5, 3.5, 1.5],
+            "odds_american": [120, 120, 110],
+            "stake_u": [2.0, 2.0, 0.0],
+            "stake_mxn": [500.0, 500.0, 0.0],
+            "profit_u": [2.4, "", ""],
+            "profit_mxn": [600.0, "", ""],
+            "error_label": ["", "", ""],
+            "source_coverage": ["bovada,mlb_stats", "bovada,mlb_stats", "bovada"],
+        }
+    )
+
+    review = render_daily_review("2026-05-23", frame)
+
+    assert "- Picks graded: 1" in review
+    assert "- Risked: $500.00 MXN" in review
+    assert "- Net Profit: $600.00 MXN" in review
+    assert "- pitcher_strikeouts: 1-0-0 / 2.4u" in review
+    assert "- Excluded open BET rows: 1" in review
+    assert "- Excluded WATCH rows: 1" in review
+    assert "W: Taj Bradley over 4.5" in review
+    assert "Chase Petty under 3.5" not in review
+    assert "$nan" not in review
+
+
+def test_render_weekly_review_includes_roi_and_calibration():
+    frame = pd.DataFrame(
+        {
+            "date": ["2026-05-20", "2026-05-21"],
+            "prop_type": ["pitcher_strikeouts", "batter_total_bases"],
+            "tier": ["LEAN PROP", "WATCH"],
+            "status": ["BET", "WATCH"],
+            "model_prob": [0.6, 0.0],
+            "wlp": ["W", "L"],
+            "stake_mxn": [100.0, 0.0],
+            "profit_u": [1.2, 0.0],
+            "profit_mxn": [120.0, 0.0],
+            "source_coverage": ["bovada,mlb_stats", "bovada"],
+        }
+    )
+
+    review = render_weekly_review("2026-W21", frame)
+
+    assert "ROI: 120.00%" in review
+    assert "## Core Split" in review
+    assert "## Calibration" in review
+
+
+def test_render_weekly_review_excludes_watch_rows_from_metrics():
+    frame = pd.DataFrame(
+        {
+            "date": ["2026-05-20", "2026-05-21"],
+            "prop_type": ["pitcher_strikeouts", "batter_total_bases"],
+            "tier": ["LEAN PROP", "WATCH"],
+            "status": ["BET", "WATCH"],
+            "model_prob": [0.6, 0.0],
+            "wlp": ["W", "L"],
+            "stake_mxn": [100.0, 0.0],
+            "profit_u": [1.2, 0.0],
+            "profit_mxn": [120.0, 0.0],
+            "source_coverage": ["bovada,mlb_stats", "bovada"],
+        }
+    )
+
+    review = render_weekly_review("2026-W21", frame)
+
+    assert "- Graded rows: 1" in review
+    assert "- Pitcher core: 1-0-0 / 1.2u" in review
+    assert "- Batter core: 0-0-0 / 0.0u" in review

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from src.fetchers.base import FetchCache, FetchResult, fetch_json
@@ -66,6 +67,19 @@ RESULT_MARKETS = {
 }
 
 PLAYER_TEAM_RE = re.compile(r"^(?P<player>.+?)\s+\((?P<team>[A-Z]{2,3})\)$")
+
+
+@dataclass(frozen=True)
+class BovadaAudit:
+    props_parsed: int
+    pitcher_props: int
+    pitcher_pairs: int
+    batter_props: int
+    unknown_open_markets: int
+    skipped_outcomes: int
+
+    def to_dict(self) -> dict[str, int]:
+        return asdict(self)
 
 
 def _iter_events(payload: Any) -> list[dict[str, Any]]:
@@ -198,11 +212,46 @@ def parse_bovada_props(payload: Any, date: str) -> list[dict[str, Any]]:
     return props
 
 
+def audit_bovada_payload(payload: Any, date: str) -> BovadaAudit:
+    props = parse_bovada_props(payload, date)
+    pitcher_props = [prop for prop in props if str(prop.get("prop_type", "")).startswith("pitcher_")]
+    batter_props = [prop for prop in props if str(prop.get("prop_type", "")).startswith("batter_")]
+    pitcher_pair_keys = {
+        (prop["game"], prop["player"], prop["prop_type"], prop["line"])
+        for prop in pitcher_props
+        if prop.get("side") in {"over", "under"}
+    }
+    unknown_open_markets = 0
+    skipped_outcomes = 0
+    for event in _iter_events(payload):
+        game = _normalize_game(str(event.get("description", "")))
+        for display_group in event.get("displayGroups", []):
+            for market in display_group.get("markets", []):
+                if market.get("status") != "O":
+                    continue
+                parsed = _parse_total_market(date, game, market) + _parse_result_market(date, game, market)
+                if not parsed:
+                    unknown_open_markets += 1
+                    continue
+                open_outcomes = [outcome for outcome in market.get("outcomes", []) if outcome.get("status") == "O"]
+                skipped_outcomes += max(len(open_outcomes) - len(parsed), 0)
+    return BovadaAudit(
+        props_parsed=len(props),
+        pitcher_props=len(pitcher_props),
+        pitcher_pairs=len(pitcher_pair_keys),
+        batter_props=len(batter_props),
+        unknown_open_markets=unknown_open_markets,
+        skipped_outcomes=skipped_outcomes,
+    )
+
+
 def fetch_bovada_props(date: str, cache: FetchCache) -> tuple[list[dict[str, Any]], object]:
     url = os.environ.get("BOVADA_MLB_URL", DEFAULT_BOVADA_MLB_URL)
     result = fetch_json(url, source="bovada", timeout=30)
     props = parse_bovada_props(result.payload, date) if result.status == "ok" else []
+    audit = audit_bovada_payload(result.payload, date) if result.status == "ok" else BovadaAudit(0, 0, 0, 0, 0, 0)
     notes = f"Bovada JSON fetched; {len(props)} props parsed" if result.status == "ok" else result.notes
     record = cache.write_json(FetchResult(result.source, result.url, result.status, result.payload, notes), "props")
     cache.write_processed_json(props, "bovada-props")
+    cache.write_processed_json(audit.to_dict(), "bovada-audit")
     return props, record

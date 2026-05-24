@@ -5,6 +5,10 @@ from pathlib import Path
 
 import pandas as pd
 
+from src.config import load_config
+from src.fetchers.base import FetchCache
+from src.fetchers.mlb_stats import fetch_boxscore, fetch_schedule
+
 
 def profit_for_result(stake_u: float, odds_american: int, wlp: str) -> float:
     if wlp == "P":
@@ -29,10 +33,56 @@ def grade_row(row: pd.Series, actual_result: float) -> dict:
     return {"wlp": wlp, "profit_u": profit_u, "profit_mxn": round(profit_u * 100.0, 2)}
 
 
+def actual_result_for_prop(row: pd.Series, player_results: dict[str, dict[str, float]]) -> float | None:
+    player = str(row.get("player", ""))
+    prop_type = str(row.get("prop_type", ""))
+    if player in player_results and prop_type in player_results[player]:
+        return float(player_results[player][prop_type])
+    normalized = player.lower().strip()
+    for result_player, metrics in player_results.items():
+        if result_player.lower().strip() == normalized and prop_type in metrics:
+            return float(metrics[prop_type])
+    return None
+
+
+def auto_grade_frame(
+    frame: pd.DataFrame,
+    player_results: dict[str, dict[str, float]],
+    unit_mxn: float = 100.0,
+    date: str | None = None,
+) -> pd.DataFrame:
+    graded = frame.copy()
+    for column in ("result", "wlp", "profit_u", "profit_mxn", "error_label"):
+        if column not in graded:
+            graded[column] = ""
+        graded[column] = graded[column].astype(object)
+    for index, row in graded.iterrows():
+        if date is not None and str(row.get("date", "")) != date:
+            continue
+        if str(row.get("status", "")) not in {"BET", "WATCH"}:
+            continue
+        existing_wlp = row.get("wlp", "")
+        if not pd.isna(existing_wlp) and str(existing_wlp).strip():
+            continue
+        actual_result = actual_result_for_prop(row, player_results)
+        if actual_result is None:
+            graded.at[index, "error_label"] = "AUTO-GRADE-MISSING-RESULT"
+            continue
+        result = grade_row(row, actual_result)
+        profit_u = result["profit_u"]
+        graded.at[index, "result"] = actual_result
+        graded.at[index, "wlp"] = result["wlp"]
+        graded.at[index, "profit_u"] = profit_u
+        graded.at[index, "profit_mxn"] = round(profit_u * unit_mxn, 2)
+    return graded
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Grade MLB props tracker rows")
     parser.add_argument("--date", required=True)
     parser.add_argument("--project-root", default=".")
+    parser.add_argument("--auto", action="store_true", help="Fetch MLB boxscores and grade BET/WATCH rows")
+    parser.add_argument("--config", default="config.json", help="Config JSON path")
     return parser
 
 
@@ -43,6 +93,24 @@ def run(argv: list[str] | None = None) -> int:
         print(f"Tracker not found: {tracker_path}")
         return 1
     frame = pd.read_csv(tracker_path)
+    if args.auto:
+        config_path = Path(args.config)
+        if not config_path.is_absolute():
+            config_path = Path(args.project_root) / config_path
+        config = load_config(config_path)
+        cache = FetchCache(Path(args.project_root) / "data", args.date)
+        schedule, _schedule_record = fetch_schedule(args.date, cache)
+        player_results: dict[str, dict[str, float]] = {}
+        for game in schedule:
+            game_pk = game.get("game_pk")
+            if not game_pk:
+                continue
+            boxscore_results, _record = fetch_boxscore(int(game_pk), cache)
+            player_results.update(boxscore_results)
+        frame = auto_grade_frame(frame, player_results, unit_mxn=config.bankroll_unit_mxn, date=args.date)
+        frame.to_csv(tracker_path, index=False)
+        print(f"Auto-graded tracker rows for {args.date}: {tracker_path}")
+        return 0
     open_rows = frame[(frame["date"] == args.date) & (frame["wlp"].fillna("") == "")]
     print(f"Rows needing manual result entry for {args.date}: {len(open_rows)}")
     print("Enter actual results in props_tracker.csv, then rerun daily review.")

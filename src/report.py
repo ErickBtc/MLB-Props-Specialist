@@ -12,7 +12,29 @@ def _candidate_row(candidate: PropCandidate) -> str:
     )
 
 
-def render_daily_report(date: str, candidates: list[PropCandidate], sources: list[SourceRecord], slate_games: int) -> str:
+def _best_bet_lines(candidate: PropCandidate) -> list[str]:
+    return [
+        (
+            f"- {candidate.tier}: {candidate.player} {candidate.prop_type} {candidate.side} "
+            f"{candidate.line} ({candidate.odds_american}) - {candidate.stake_u:.2f}u / ${candidate.stake_mxn:,.0f} MXN"
+        ),
+        (
+            f"  - Rationale: model_prob={candidate.model_prob:.3f}; EV={candidate.ev_pct:.2f}%; "
+            f"quant_score={candidate.quant_score:.1f}; market_external_score={candidate.market_external_score:.1f}; "
+            f"total_score={candidate.total_score:.1f}; fair_odds={candidate.fair_odds_american}."
+        ),
+        f"  - Based on: {candidate.notes}",
+        f"  - Source coverage: {candidate.source_coverage}",
+    ]
+
+
+def render_daily_report(
+    date: str,
+    candidates: list[PropCandidate],
+    sources: list[SourceRecord],
+    slate_games: int,
+    warnings: list[str] | None = None,
+) -> str:
     best_bets = [candidate for candidate in candidates if candidate.status == "BET"]
     watchlist = [candidate for candidate in candidates if candidate.status == "WATCH"]
     no_bets = [candidate for candidate in candidates if candidate.status == "NO BET"]
@@ -29,19 +51,28 @@ def render_daily_report(date: str, candidates: list[PropCandidate], sources: lis
         "",
         f"- Source records: {len(sources)}",
         "",
-        "## Pitcher Props Ranking",
+        "## Warnings",
         "",
-        "| Game | Player | Prop | Side/Line | Odds | Model Prob | EV | Q | M+Ext | Total | Tier | Stake | Notes |",
-        "|------|--------|------|-----------|------|------------|----|---|-------|-------|------|-------|-------|",
     ]
+    if warnings:
+        lines.extend(f"- {warning}" for warning in warnings)
+    else:
+        lines.append("- None")
+    lines.extend(
+        [
+            "",
+            "## Props Ranking",
+            "",
+            "| Game | Player | Prop | Side/Line | Odds | Model Prob | EV | Q | M+Ext | Total | Tier | Stake | Notes |",
+            "|------|--------|------|-----------|------|------------|----|---|-------|-------|------|-------|-------|",
+        ]
+    )
     lines.extend(_candidate_row(candidate) for candidate in sorted(candidates, key=lambda item: item.total_score, reverse=True))
     lines.extend(["", "## Watchlist", ""])
     lines.extend(f"- {candidate.player} {candidate.prop_type}: {candidate.notes}" for candidate in watchlist)
     lines.extend(["", "## Best Bets", ""])
-    lines.extend(
-        f"- {candidate.tier}: {candidate.player} {candidate.side} {candidate.line} ({candidate.odds_american}) - {candidate.stake_u:.2f}u / ${candidate.stake_mxn:,.0f} MXN"
-        for candidate in best_bets
-    )
+    for candidate in best_bets:
+        lines.extend(_best_bet_lines(candidate))
     lines.extend(["", "## No-Bet Justifications", ""])
     lines.extend(f"- {candidate.player} {candidate.prop_type}: {candidate.notes}" for candidate in no_bets)
     lines.extend(["", "## Source Log", "", "| Source | Status | Fetched At | Raw Path | Notes |", "|--------|--------|------------|----------|-------|"])

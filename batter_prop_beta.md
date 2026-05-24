@@ -1,12 +1,14 @@
-# Batter Prop Beta
+# Batter Prop Core Guardrails
 
-Batter props are beta only until reviewed sample performance supports expansion. They can identify upside but must not dominate exposure.
+Batter props are core model candidates when Bovada lines, active roster context, MLB hitting stats and available Savant quality signals support a projection. They must still carry market-specific guardrails because batter markets are more lineup-, context- and variance-sensitive than most pitcher props.
 
 ## Constraints
 
-- Batter beta exposure cap: 25% of daily exposure.
-- Prefer LEAN sizing unless edge and data quality justify STRONG.
-- No PRIME batter beta until audit rules explicitly allow it.
+- Use the standard daily, player, game, team and correlation caps.
+- Prefer LEAN sizing unless edge, sample size and data quality justify STRONG or PRIME.
+- Home runs and stolen bases are max LEAN.
+- Single-sided markets are max STRONG.
+- Low plate-appearance samples are max LEAN.
 - Avoid correlated stacks across hits, total bases, RBI and runs unless exposure is reduced.
 - Require confirmed lineup position when possible.
 

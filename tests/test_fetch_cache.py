@@ -37,3 +37,12 @@ def test_cache_writes_raw_text(tmp_path):
 
     assert record.raw_path.endswith("2026-05-20-props.html")
     assert (tmp_path / "raw" / "sample_source" / "2026-05-20-props.html").read_text() == "<html>props</html>"
+
+
+def test_cache_writes_candidate_snapshots(tmp_path):
+    cache = FetchCache(root=tmp_path, date="2026-05-20")
+
+    path = cache.write_processed_json([{"candidate_id": "abc123", "model_version": "v1"}], "candidate-snapshots")
+
+    assert path.name == "2026-05-20-candidate-snapshots.json"
+    assert json.loads(path.read_text())[0]["candidate_id"] == "abc123"

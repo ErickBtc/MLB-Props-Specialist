@@ -7,14 +7,17 @@
 - No fabricated data.
 - Quant-first scoring.
 - Bankroll: 100u = $10,000 MXN.
-- Daily cap: 8u.
+- Daily cap: 12u.
 - Player cap: 3u.
-- Batter beta cap: 25% of daily exposure.
+- Batter props are core candidates with sample-size, single-sided-market and high-variance guardrails.
 - Track CLV, W/L/P, profit, error labels and source coverage.
+- Strikeout overs with fewer than 8 pitcher starts are capped below PRIME/STRONG until role and pitch-count stability are better confirmed.
+- Hits allowed unders need at least 0.75 projected hits of cushion to remain PRIME/STRONG; smaller gaps are capped to LEAN even when season contact stats look strong.
+- Displaced positive-EV candidates should stay in WATCH at 0u for calibration data.
 
 ## Audit Queue
 
 - Validate pitcher prop calibration by market type.
-- Separate batter beta results from core pitcher results.
+- Separate batter core results from pitcher core results.
 - Review stale-line rejection decisions.
 - Review source coverage impact on performance.

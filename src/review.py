@@ -6,12 +6,43 @@ from pathlib import Path
 import pandas as pd
 
 
+GRADED_RESULTS = {"W", "L", "P"}
+
+
+def _numeric_column(frame: pd.DataFrame, column: str) -> pd.Series:
+    if column not in frame:
+        return pd.Series(0.0, index=frame.index, dtype=float)
+    return pd.to_numeric(frame[column], errors="coerce").fillna(0.0)
+
+
+def _graded_mask(frame: pd.DataFrame) -> pd.Series:
+    if "wlp" not in frame:
+        return pd.Series(False, index=frame.index)
+    return frame["wlp"].fillna("").astype(str).isin(GRADED_RESULTS)
+
+
+def _executed_bet_mask(frame: pd.DataFrame) -> pd.Series:
+    if frame.empty:
+        return pd.Series(False, index=frame.index)
+    if "status" in frame:
+        status = frame["status"].fillna("").astype(str)
+    else:
+        status = pd.Series("BET", index=frame.index)
+    stake_u = _numeric_column(frame, "stake_u")
+    stake_mxn = _numeric_column(frame, "stake_mxn")
+    return status.eq("BET") & ((stake_u > 0) | (stake_mxn > 0))
+
+
+def _reviewable_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    return frame[_executed_bet_mask(frame) & _graded_mask(frame)].copy()
+
+
 def brier_score(frame: pd.DataFrame) -> float:
     graded = frame[frame["wlp"].isin(["W", "L"])].copy()
     if graded.empty:
         return 0.0
     outcomes = graded["wlp"].map({"W": 1.0, "L": 0.0})
-    score = ((graded["model_prob"].astype(float) - outcomes) ** 2).mean()
+    score = ((pd.to_numeric(graded["model_prob"], errors="coerce").fillna(0.0) - outcomes) ** 2).mean()
     return round(float(score), 5)
 
 
@@ -21,9 +52,16 @@ def summarize_by_prop_type(frame: pd.DataFrame) -> dict[str, dict]:
         wins = int((group["wlp"] == "W").sum())
         losses = int((group["wlp"] == "L").sum())
         pushes = int((group["wlp"] == "P").sum())
-        profit = round(float(group["profit_u"].fillna(0).astype(float).sum()), 3)
+        profit = round(float(pd.to_numeric(group["profit_u"], errors="coerce").fillna(0.0).sum()), 3)
         summary[str(prop_type)] = {"record": f"{wins}-{losses}-{pushes}", "profit_u": profit}
     return summary
+
+
+def _record(frame: pd.DataFrame) -> str:
+    wins = int((frame["wlp"] == "W").sum()) if "wlp" in frame else 0
+    losses = int((frame["wlp"] == "L").sum()) if "wlp" in frame else 0
+    pushes = int((frame["wlp"] == "P").sum()) if "wlp" in frame else 0
+    return f"{wins}-{losses}-{pushes}"
 
 
 def _money(value: float) -> str:
@@ -32,9 +70,60 @@ def _money(value: float) -> str:
 
 
 def _numeric_sum(frame: pd.DataFrame, column: str) -> float:
-    if column not in frame:
+    return round(float(_numeric_column(frame, column).sum()), 2)
+
+
+def _roi_pct(profit_mxn: float, risked_mxn: float) -> float:
+    if risked_mxn == 0:
         return 0.0
-    return round(float(frame[column].fillna(0).astype(float).sum()), 2)
+    return round((profit_mxn / risked_mxn) * 100.0, 2)
+
+
+def _calibration_lines(frame: pd.DataFrame) -> list[str]:
+    if "model_prob" not in frame or "wlp" not in frame:
+        return ["- No calibrated picks."]
+    graded = frame[(frame["wlp"].isin(["W", "L"])) & (_numeric_column(frame, "model_prob") > 0)].copy()
+    if graded.empty:
+        return ["- No calibrated picks."]
+    lines: list[str] = []
+    for lower in [0.5, 0.6, 0.7, 0.8, 0.9]:
+        upper = lower + 0.09
+        model_prob = _numeric_column(graded, "model_prob")
+        bucket = graded[(model_prob >= lower) & (model_prob < lower + 0.1)]
+        if bucket.empty:
+            continue
+        wins = int((bucket["wlp"] == "W").sum())
+        losses = int((bucket["wlp"] == "L").sum())
+        avg_prob = float(_numeric_column(bucket, "model_prob").mean())
+        lines.append(f"- {lower:.2f}-{upper:.2f}: {wins}-{losses} / avg model {avg_prob:.3f}")
+    return lines or ["- No calibrated picks."]
+
+
+def _core_split_lines(frame: pd.DataFrame) -> list[str]:
+    if frame.empty or "prop_type" not in frame:
+        return ["- Pitcher core: 0-0-0 / 0.0u", "- Batter core: 0-0-0 / 0.0u"]
+    pitcher = frame[frame["prop_type"].astype(str).str.startswith("pitcher_")]
+    batter = frame[frame["prop_type"].astype(str).str.startswith("batter_")]
+    pitcher_profit = round(float(_numeric_column(pitcher, "profit_u").sum()), 3)
+    batter_profit = round(float(_numeric_column(batter, "profit_u").sum()), 3)
+    return [
+        f"- Pitcher core: {_record(pitcher)} / {pitcher_profit}u",
+        f"- Batter core: {_record(batter)} / {batter_profit}u",
+    ]
+
+
+def _excluded_row_lines(raw_day: pd.DataFrame) -> list[str]:
+    if raw_day.empty:
+        return ["- Total excluded rows: 0"]
+    status = raw_day["status"].fillna("").astype(str) if "status" in raw_day else pd.Series("BET", index=raw_day.index)
+    reviewable = _executed_bet_mask(raw_day) & _graded_mask(raw_day)
+    open_bets = _executed_bet_mask(raw_day) & ~_graded_mask(raw_day)
+    return [
+        f"- Total excluded rows: {int((~reviewable).sum())}",
+        f"- Excluded open BET rows: {int(open_bets.sum())}",
+        f"- Excluded WATCH rows: {int(status.eq('WATCH').sum())}",
+        f"- Excluded NO BET rows: {int(status.eq('NO BET').sum())}",
+    ]
 
 
 def _pick_detail_lines(day: pd.DataFrame) -> list[str]:
@@ -53,7 +142,8 @@ def _pick_detail_lines(day: pd.DataFrame) -> list[str]:
 
 
 def render_daily_review(date: str, frame: pd.DataFrame) -> str:
-    day = frame[frame["date"] == date].copy()
+    raw_day = frame[frame["date"] == date].copy()
+    day = _reviewable_frame(raw_day)
     summary = summarize_by_prop_type(day) if not day.empty else {}
     risked_mxn = _numeric_sum(day, "stake_mxn")
     profit_mxn = _numeric_sum(day, "profit_mxn")
@@ -65,6 +155,7 @@ def render_daily_review(date: str, frame: pd.DataFrame) -> str:
         f"- Risked: {_money(risked_mxn)}",
         f"- Net Profit: {_money(profit_mxn)}",
         f"- Net Units: {profit_u:+.3f}u",
+        f"- ROI: {_roi_pct(profit_mxn, risked_mxn):.2f}%",
         f"- Brier Score: {brier_score(day):.5f}",
         "",
         "## By Prop Type",
@@ -76,6 +167,18 @@ def render_daily_review(date: str, frame: pd.DataFrame) -> str:
     if "error_label" in day:
         labels = day["error_label"].fillna("").value_counts()
         lines.extend(f"- {label}: {count}" for label, count in labels.items() if label)
+    lines.extend(["", "## Core Split", ""])
+    lines.extend(_core_split_lines(day))
+    lines.extend(["", "## Calibration", ""])
+    lines.extend(_calibration_lines(day))
+    lines.extend(["", "## Source Coverage", ""])
+    if "source_coverage" in day:
+        coverage = day["source_coverage"].fillna("").value_counts()
+        lines.extend(f"- {label}: {count}" for label, count in coverage.items() if label)
+    else:
+        lines.append("- No source coverage recorded.")
+    lines.extend(["", "## Excluded Rows", ""])
+    lines.extend(_excluded_row_lines(raw_day))
     lines.extend(["", "## Pick Details", ""])
     lines.extend(_pick_detail_lines(day))
     lines.extend(
@@ -90,10 +193,16 @@ def render_daily_review(date: str, frame: pd.DataFrame) -> str:
 
 
 def render_weekly_review(week: str, frame: pd.DataFrame) -> str:
+    frame = _reviewable_frame(frame)
+    risked_mxn = _numeric_sum(frame, "stake_mxn")
+    profit_mxn = _numeric_sum(frame, "profit_mxn")
     lines = [
         f"# MLB Props Weekly Review - {week}",
         "",
         f"- Graded rows: {len(frame)}",
+        f"- Risked: {_money(risked_mxn)}",
+        f"- Net Profit: {_money(profit_mxn)}",
+        f"- ROI: {_roi_pct(profit_mxn, risked_mxn):.2f}%",
         f"- Brier Score: {brier_score(frame):.5f}",
         "",
         "## By Prop Type",
@@ -101,6 +210,16 @@ def render_weekly_review(week: str, frame: pd.DataFrame) -> str:
     ]
     for prop_type, values in summarize_by_prop_type(frame).items():
         lines.append(f"- {prop_type}: {values['record']} / {values['profit_u']}u")
+    lines.extend(["", "## Core Split", ""])
+    lines.extend(_core_split_lines(frame))
+    lines.extend(["", "## Calibration", ""])
+    lines.extend(_calibration_lines(frame))
+    lines.extend(["", "## Source Coverage", ""])
+    if "source_coverage" in frame:
+        coverage = frame["source_coverage"].fillna("").value_counts()
+        lines.extend(f"- {label}: {count}" for label, count in coverage.items() if label)
+    else:
+        lines.append("- No source coverage recorded.")
     lines.extend(["", "## Adjustment Rules", "", "- Minor prop-type adjustments require n >= 20.", "- Scoring changes require n >= 50 or a confirmed bug."])
     return "\n".join(lines) + "\n"
 

@@ -4,7 +4,7 @@
 
 - Bankroll inicial: 100u = $10,000 MXN.
 - Unidad base: 1u = $100 MXN.
-- Riesgo maximo diario: 8u.
+- Riesgo maximo diario: 12u.
 - Riesgo maximo por jugador: 3u.
 - No aumentar stake para recuperar perdidas.
 
@@ -29,10 +29,12 @@ LEAN:
 
 ## Caps
 
-- Maximo 8u por dia.
+- Maximo 12u por dia.
 - Maximo 3u por jugador.
-- Batter beta: maximo 25% de la exposicion diaria.
+- Props de bateadores usan los caps core de dia, jugador, juego, equipo y correlacion.
 - No apilar picks altamente correlacionados sin ajustar stake.
+- HR y stolen bases de bateadores quedan limitados a LEAN por varianza.
+- Mercados one-sided de bateadores quedan limitados a STRONG.
 
 ## Reglas de Muestra y Ajuste
 

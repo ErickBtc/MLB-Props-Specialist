@@ -1,0 +1,29 @@
+{
+  "bankroll_unit_mxn": 100,
+  "tier_stakes_u": {
+    "PRIME PROP": 3,
+    "STRONG PROP": 2,
+    "LEAN PROP": 1,
+    "WATCH": 0,
+    "NO BET": 0
+  },
+  "tier_stakes_mxn": {
+    "PRIME PROP": 1000,
+    "STRONG PROP": 500,
+    "LEAN PROP": 300,
+    "WATCH": 0,
+    "NO BET": 0
+  },
+  "caps": {
+    "daily_u": 12,
+    "player_u": 3,
+    "game_u": 4,
+    "team_u": 4,
+    "correlated_cluster_u": 3,
+    "batter_beta_daily_pct": 0.25
+  },
+  "freshness": {
+    "stale_max_minutes": 90,
+    "coverage_drop_pct": 0.25
+  }
+}

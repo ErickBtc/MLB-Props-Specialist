@@ -1,6 +1,8 @@
 import pandas as pd
 
-from src.grade import grade_row, profit_for_result
+from src.grade import actual_result_for_prop, auto_grade_frame, grade_row, profit_for_result
+from src.fetchers.mlb_stats import normalize_boxscore_player_results
+from src.models import TRACKER_COLUMNS
 
 
 def test_profit_for_win_negative_odds():
@@ -20,3 +22,128 @@ def test_grade_row_over_win():
     graded = grade_row(row, actual_result=6)
     assert graded["wlp"] == "W"
     assert graded["profit_u"] == 2.727
+
+
+def test_normalize_boxscore_player_results_extracts_pitching_and_batting():
+    payload = {
+        "teams": {
+            "away": {
+                "players": {
+                    "ID1": {
+                        "person": {"fullName": "Example Pitcher"},
+                        "stats": {"pitching": {"strikeOuts": 6, "hits": 4, "baseOnBalls": 2, "earnedRuns": 1, "inningsPitched": "5.2"}},
+                    }
+                }
+            },
+            "home": {
+                "players": {
+                    "ID2": {
+                        "person": {"fullName": "Example Batter"},
+                        "stats": {"batting": {"hits": 2, "totalBases": 5, "homeRuns": 1, "rbi": 3, "runs": 1, "stolenBases": 1}},
+                    }
+                }
+            },
+        }
+    }
+
+    results = normalize_boxscore_player_results(payload)
+
+    assert results["Example Pitcher"]["pitcher_strikeouts"] == 6.0
+    assert results["Example Pitcher"]["pitcher_outs"] == 17.0
+    assert results["Example Batter"]["batter_hits_runs_rbis"] == 6.0
+    assert results["Example Batter"]["batter_total_bases"] == 5.0
+
+
+def test_actual_result_for_prop_returns_supported_metric():
+    player_results = {"Example Batter": {"batter_total_bases": 5.0}}
+    row = pd.Series({"player": "Example Batter", "prop_type": "batter_total_bases"})
+
+    assert actual_result_for_prop(row, player_results) == 5.0
+
+
+def test_auto_grade_frame_updates_bet_and_watch_only():
+    frame = pd.DataFrame(
+        [
+            {"date": "2026-05-20", "player": "Example Pitcher", "prop_type": "pitcher_strikeouts", "side": "over", "line": 5.5, "odds_american": -110, "stake_u": 2.0, "stake_mxn": 200.0, "status": "BET", "wlp": ""},
+            {"date": "2026-05-20", "player": "Example Batter", "prop_type": "batter_total_bases", "side": "over", "line": 1.5, "odds_american": 120, "stake_u": 0.0, "stake_mxn": 0.0, "status": "WATCH", "wlp": ""},
+            {"date": "2026-05-20", "player": "Ignored Batter", "prop_type": "batter_hits", "side": "over", "line": 0.5, "odds_american": 120, "stake_u": 0.0, "stake_mxn": 0.0, "status": "NO BET", "wlp": ""},
+        ]
+    )
+    player_results = {
+        "Example Pitcher": {"pitcher_strikeouts": 6.0},
+        "Example Batter": {"batter_total_bases": 1.0},
+        "Ignored Batter": {"batter_hits": 1.0},
+    }
+
+    graded = auto_grade_frame(frame, player_results, unit_mxn=100.0)
+
+    assert list(graded["wlp"]) == ["W", "L", ""]
+    assert list(graded["result"]) == [6.0, 1.0, ""]
+    assert list(graded["profit_u"]) == [1.818, 0.0, ""]
+    assert list(graded["profit_mxn"]) == [181.8, 0.0, ""]
+
+
+def test_auto_grade_frame_respects_requested_date():
+    frame = pd.DataFrame(
+        [
+            {"date": "2026-05-20", "player": "Example Pitcher", "prop_type": "pitcher_strikeouts", "side": "over", "line": 5.5, "odds_american": -110, "stake_u": 2.0, "stake_mxn": 200.0, "status": "BET", "wlp": ""},
+            {"date": "2026-05-21", "player": "Example Pitcher", "prop_type": "pitcher_strikeouts", "side": "over", "line": 5.5, "odds_american": -110, "stake_u": 2.0, "stake_mxn": 200.0, "status": "BET", "wlp": ""},
+        ]
+    )
+
+    graded = auto_grade_frame(frame, {"Example Pitcher": {"pitcher_strikeouts": 6.0}}, unit_mxn=100.0, date="2026-05-20")
+
+    assert list(graded["wlp"]) == ["W", ""]
+
+
+def test_run_auto_grades_tracker_with_mlb_fetchers(monkeypatch, tmp_path):
+    from src import grade
+
+    tracker = pd.DataFrame(
+        [
+            {
+                "date": "2026-05-20",
+                "game": "NYY@BOS",
+                "player": "Example Pitcher",
+                "team": "NYY",
+                "opponent": "BOS",
+                "prop_type": "pitcher_strikeouts",
+                "side": "over",
+                "line": 5.5,
+                "odds_american": -110,
+                "book": "bovada",
+                "stake_u": 2.0,
+                "stake_mxn": 200.0,
+                "model_prob": 0.6,
+                "fair_odds_decimal": 1.66,
+                "fair_odds_american": -150,
+                "ev_pct": 9.0,
+                "quant_score": 60,
+                "market_external_score": 8,
+                "total_score": 68,
+                "tier": "LEAN PROP",
+                "status": "BET",
+                "result": "",
+                "wlp": "",
+                "profit_u": "",
+                "profit_mxn": "",
+                "bankroll_post_mxn": "",
+                "error_label": "",
+                "clv": "",
+                "source_coverage": "bovada,mlb_stats",
+                "notes": "",
+            }
+        ],
+        columns=TRACKER_COLUMNS,
+    )
+    tracker.to_csv(tmp_path / "props_tracker.csv", index=False)
+
+    monkeypatch.setattr(grade, "fetch_schedule", lambda date, cache: ([{"game_pk": 12345}], object()))
+    monkeypatch.setattr(grade, "fetch_boxscore", lambda game_pk, cache: ({"Example Pitcher": {"pitcher_strikeouts": 6.0}}, object()))
+
+    exit_code = grade.run(["--date", "2026-05-20", "--auto", "--project-root", str(tmp_path)])
+
+    frame = pd.read_csv(tmp_path / "props_tracker.csv")
+    assert exit_code == 0
+    assert frame.loc[0, "result"] == 6.0
+    assert frame.loc[0, "wlp"] == "W"

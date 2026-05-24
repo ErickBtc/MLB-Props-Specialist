@@ -83,6 +83,36 @@ def test_low_quant_cannot_be_saved_by_market():
     assert "Quant Score below tier floor" in result.reason
 
 
+def test_data_gate_reports_missing_player_context_for_batter_props():
+    coverage = Coverage(
+        has_book_line=True,
+        has_pitcher_confirmed=True,
+        has_stat_context=True,
+        has_odds=True,
+        has_player_context=False,
+    )
+    result = score_prop(
+        ScoreInput(
+            projection_edge_pts=30,
+            pitcher_skill_pts=20,
+            matchup_pts=10,
+            role_pts=8,
+            recent_form_pts=5,
+            price_pts=6,
+            movement_pts=0,
+            environment_pts=0,
+            news_pts=0,
+            timing_pts=0,
+            ev_pct=12,
+            prop_type="batter_total_bases",
+            player="Example Batter",
+        ),
+        coverage,
+    )
+    assert result.status == "NO BET"
+    assert "missing player context" in result.reason
+
+
 def test_daily_caps_reduce_excess_to_watch():
     scored = [
         classify_tier(ev_pct=10, quant_score=70, market_external_score=15, prop_type="pitcher_strikeouts", player=f"P{i}")

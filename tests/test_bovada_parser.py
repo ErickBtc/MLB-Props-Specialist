@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from src.fetchers.bovada import parse_bovada_props
+from src.fetchers.bovada import audit_bovada_payload, parse_bovada_props
 
 
 def test_parse_bovada_props_fixture():
@@ -95,3 +95,16 @@ def test_parse_bovada_props_fixture():
             "book": "bovada",
         },
     ]
+
+
+def test_audit_bovada_payload_counts_coverage_metrics():
+    payload = json.loads(Path("tests/fixtures/bovada_mlb_props.json").read_text())
+
+    audit = audit_bovada_payload(payload, date="2026-05-20")
+
+    assert audit.props_parsed == 7
+    assert audit.pitcher_props == 4
+    assert audit.pitcher_pairs == 2
+    assert audit.batter_props == 3
+    assert audit.unknown_open_markets == 0
+    assert audit.skipped_outcomes == 0
