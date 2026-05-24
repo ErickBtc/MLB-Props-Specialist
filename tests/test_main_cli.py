@@ -94,3 +94,28 @@ def test_run_append_tracker_appends_only_bet_candidates(monkeypatch, tmp_path):
     assert exit_code == 0
     assert list(frame["player"]) == ["Bet Pitcher"]
     assert list(frame["status"]) == ["BET"]
+
+
+def test_run_fetch_wires_split_pool_caps(monkeypatch, tmp_path):
+    from src import main
+
+    source = SourceRecord("bovada", "https://example.test", "2026-05-20T12:00:00-06:00", "ok", "raw.json", "ok")
+    captured_kwargs = {}
+
+    def capture_build(*args, **kwargs):
+        captured_kwargs.update(kwargs)
+        return []
+
+    monkeypatch.setattr(main, "fetch_schedule", lambda date, cache: ([], source))
+    monkeypatch.setattr(main, "fetch_bovada_props", lambda date, cache: ([], source))
+    monkeypatch.setattr(main, "fetch_pitcher_season_stats", lambda schedule, cache, season: ({}, []))
+    monkeypatch.setattr(main, "build_prop_candidates", capture_build)
+
+    exit_code = run(["--date", "2026-05-20", "--fetch", "--project-root", str(tmp_path)])
+
+    assert exit_code == 0
+    assert captured_kwargs["daily_cap_u"] == 8.0
+    assert captured_kwargs["pitcher_daily_cap_u"] == 4.0
+    assert captured_kwargs["batter_daily_cap_u"] == 4.0
+    assert captured_kwargs["pitcher_daily_cap_mxn"] == 3000.0
+    assert captured_kwargs["batter_daily_cap_mxn"] == 1500.0

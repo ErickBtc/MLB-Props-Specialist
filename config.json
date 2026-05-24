@@ -15,7 +15,11 @@
     "NO BET": 0
   },
   "caps": {
-    "daily_u": 12,
+    "daily_u": 8,
+    "pitcher_daily_u": 4,
+    "batter_daily_u": 4,
+    "pitcher_daily_mxn": 3000,
+    "batter_daily_mxn": 1500,
     "player_u": 3,
     "game_u": 4,
     "team_u": 4,

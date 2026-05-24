@@ -36,6 +36,14 @@ def _is_batter_prop(prop_type: str) -> bool:
     return prop_type.startswith("batter_")
 
 
+def _prop_family(prop_type: str) -> str:
+    if prop_type.startswith("pitcher_"):
+        return "pitcher"
+    if prop_type.startswith("batter_"):
+        return "batter"
+    return "unknown"
+
+
 def _normalize_name(value: str) -> str:
     normalized = unicodedata.normalize("NFKD", value)
     return "".join(char for char in normalized if not unicodedata.combining(char)).lower().strip()
@@ -536,27 +544,59 @@ def apply_candidate_caps(
     team_cap_u: float = 4.0,
     correlated_cluster_cap_u: float = 3.0,
     batter_beta_daily_pct: float = 0.25,
+    pitcher_daily_cap_u: float | None = None,
+    batter_daily_cap_u: float | None = None,
+    pitcher_daily_cap_mxn: float | None = None,
+    batter_daily_cap_mxn: float | None = None,
 ) -> list[PropCandidate]:
-    ordered = sorted(candidates, key=lambda item: (item.status == "BET", item.stake_u, item.total_score), reverse=True)
-    used_daily = 0.0
-    used_by_player: dict[str, float] = {}
-    used_by_game: dict[str, float] = {}
-    used_by_team: dict[str, float] = {}
-    used_by_cluster: dict[str, float] = {}
+    ordered = sorted(candidates, key=lambda item: (item.status == "BET", item.stake_mxn, item.total_score), reverse=True)
+    split_caps_enabled = (
+        pitcher_daily_cap_mxn is not None
+        or batter_daily_cap_mxn is not None
+        or pitcher_daily_cap_u is not None
+        or batter_daily_cap_u is not None
+    )
+    used_daily: dict[str, float] = {}
+    used_by_player: dict[tuple[str, str], float] = {}
+    used_by_game: dict[tuple[str, str], float] = {}
+    used_by_team: dict[tuple[str, str], float] = {}
+    used_by_cluster: dict[tuple[str, str], float] = {}
     capped: list[PropCandidate] = []
     for candidate in ordered:
         if candidate.status != "BET" or candidate.stake_u <= 0:
             capped.append(candidate)
             continue
-        player_used = used_by_player.get(candidate.player, 0.0)
-        game_used = used_by_game.get(candidate.game, 0.0)
-        team_used = used_by_team.get(candidate.team, 0.0)
+        family = _prop_family(candidate.prop_type)
+        cap_scope = family if split_caps_enabled else "all"
+        player_key = (cap_scope, candidate.player)
+        game_key = (cap_scope, candidate.game)
+        team_key = (cap_scope, candidate.team)
         cluster = f"{candidate.game}|{candidate.player}"
-        cluster_used = used_by_cluster.get(cluster, 0.0)
+        cluster_key = (cap_scope, cluster)
+        daily_used = used_daily.get(cap_scope, 0.0)
+        player_used = used_by_player.get(player_key, 0.0)
+        game_used = used_by_game.get(game_key, 0.0)
+        team_used = used_by_team.get(team_key, 0.0)
+        cluster_used = used_by_cluster.get(cluster_key, 0.0)
+        if split_caps_enabled and family == "pitcher":
+            daily_cap = float(pitcher_daily_cap_mxn if pitcher_daily_cap_mxn is not None else pitcher_daily_cap_u or 0.0)
+            daily_stake = candidate.stake_mxn if pitcher_daily_cap_mxn is not None else candidate.stake_u
+        elif split_caps_enabled and family == "batter":
+            daily_cap = float(batter_daily_cap_mxn if batter_daily_cap_mxn is not None else batter_daily_cap_u or 0.0)
+            daily_stake = candidate.stake_mxn if batter_daily_cap_mxn is not None else candidate.stake_u
+        else:
+            daily_cap = daily_cap_u
+            daily_stake = candidate.stake_u
         cap_reason = ""
         if cluster_used + candidate.stake_u > correlated_cluster_cap_u:
             cap_reason = "Correlated cluster cap reached"
-        elif used_daily + candidate.stake_u > daily_cap_u:
+        elif split_caps_enabled and family == "unknown":
+            cap_reason = "Unknown prop family cap classification"
+        elif split_caps_enabled and family == "pitcher" and daily_used + daily_stake > daily_cap:
+            cap_reason = "Pitcher daily stake cap reached"
+        elif split_caps_enabled and family == "batter" and daily_used + daily_stake > daily_cap:
+            cap_reason = "Batter daily stake cap reached"
+        elif not split_caps_enabled and daily_used + daily_stake > daily_cap:
             cap_reason = "Daily stake cap reached"
         elif player_used + candidate.stake_u > player_cap_u:
             cap_reason = "Player stake cap reached"
@@ -567,11 +607,11 @@ def apply_candidate_caps(
         if cap_reason:
             capped.append(replace(candidate, status="WATCH", tier="WATCH", stake_u=0.0, stake_mxn=0.0, notes=f"{candidate.notes}; {cap_reason}"))
             continue
-        used_daily += candidate.stake_u
-        used_by_player[candidate.player] = player_used + candidate.stake_u
-        used_by_game[candidate.game] = game_used + candidate.stake_u
-        used_by_team[candidate.team] = team_used + candidate.stake_u
-        used_by_cluster[cluster] = cluster_used + candidate.stake_u
+        used_daily[cap_scope] = daily_used + daily_stake
+        used_by_player[player_key] = player_used + candidate.stake_u
+        used_by_game[game_key] = game_used + candidate.stake_u
+        used_by_team[team_key] = team_used + candidate.stake_u
+        used_by_cluster[cluster_key] = cluster_used + candidate.stake_u
         capped.append(candidate)
     return capped
 
@@ -642,7 +682,11 @@ def build_prop_candidates(
     schedule: list[dict[str, Any]],
     pitcher_stats: dict[int, dict[str, Any]],
     bankroll_unit_mxn: float = 100.0,
-    daily_cap_u: float = 12.0,
+    daily_cap_u: float = 8.0,
+    pitcher_daily_cap_u: float | None = 4.0,
+    batter_daily_cap_u: float | None = 4.0,
+    pitcher_daily_cap_mxn: float | None = 3000.0,
+    batter_daily_cap_mxn: float | None = 1500.0,
     player_cap_u: float = 3.0,
     tier_stakes_u: dict[str, float] | None = None,
     game_cap_u: float = 4.0,
@@ -729,4 +773,8 @@ def build_prop_candidates(
         team_cap_u=team_cap_u,
         correlated_cluster_cap_u=correlated_cluster_cap_u,
         batter_beta_daily_pct=batter_beta_daily_pct,
+        pitcher_daily_cap_u=pitcher_daily_cap_u,
+        batter_daily_cap_u=batter_daily_cap_u,
+        pitcher_daily_cap_mxn=pitcher_daily_cap_mxn,
+        batter_daily_cap_mxn=batter_daily_cap_mxn,
     )

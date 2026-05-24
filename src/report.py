@@ -3,12 +3,24 @@ from __future__ import annotations
 from src.models import PropCandidate, SourceRecord
 
 
+def _money(value: float) -> str:
+    return f"${value:,.0f} MXN"
+
+
+def _prop_family(candidate: PropCandidate) -> str:
+    if candidate.prop_type.startswith("pitcher_"):
+        return "pitcher"
+    if candidate.prop_type.startswith("batter_"):
+        return "batter"
+    return "other"
+
+
 def _candidate_row(candidate: PropCandidate) -> str:
     return (
         f"| {candidate.game} | {candidate.player} | {candidate.prop_type} | {candidate.side} "
         f"{candidate.line} | {candidate.odds_american} | {candidate.model_prob:.3f} | "
         f"{candidate.ev_pct:.2f}% | {candidate.quant_score:.1f} | {candidate.market_external_score:.1f} | "
-        f"{candidate.total_score:.1f} | {candidate.tier} | {candidate.stake_u:.2f}u / ${candidate.stake_mxn:,.0f} MXN | {candidate.notes} |"
+        f"{candidate.total_score:.1f} | {candidate.tier} | {_money(candidate.stake_mxn)} | {candidate.notes} |"
     )
 
 
@@ -16,7 +28,7 @@ def _best_bet_lines(candidate: PropCandidate) -> list[str]:
     return [
         (
             f"- {candidate.tier}: {candidate.player} {candidate.prop_type} {candidate.side} "
-            f"{candidate.line} ({candidate.odds_american}) - {candidate.stake_u:.2f}u / ${candidate.stake_mxn:,.0f} MXN"
+            f"{candidate.line} ({candidate.odds_american}) - {_money(candidate.stake_mxn)}"
         ),
         (
             f"  - Rationale: model_prob={candidate.model_prob:.3f}; EV={candidate.ev_pct:.2f}%; "
@@ -28,14 +40,47 @@ def _best_bet_lines(candidate: PropCandidate) -> list[str]:
     ]
 
 
+def _ranking_section(title: str, candidates: list[PropCandidate]) -> list[str]:
+    lines = [
+        f"## {title}",
+        "",
+        "| Game | Player | Prop | Side/Line | Odds | Model Prob | EV | Q | M+Ext | Total | Tier | Stake | Notes |",
+        "|------|--------|------|-----------|------|------------|----|---|-------|-------|------|-------|-------|",
+    ]
+    if candidates:
+        lines.extend(_candidate_row(candidate) for candidate in sorted(candidates, key=lambda item: item.total_score, reverse=True))
+    else:
+        lines.append("| - | - | - | - | - | - | - | - | - | - | - | - | - |")
+    return lines
+
+
+def _best_bets_section(title: str, candidates: list[PropCandidate]) -> list[str]:
+    lines = [f"### {title}", ""]
+    if not candidates:
+        lines.append("- None")
+        return lines
+    for candidate in candidates:
+        lines.extend(_best_bet_lines(candidate))
+    return lines
+
+
 def render_daily_report(
     date: str,
     candidates: list[PropCandidate],
     sources: list[SourceRecord],
     slate_games: int,
     warnings: list[str] | None = None,
+    pitcher_daily_cap_mxn: float = 3000.0,
+    batter_daily_cap_mxn: float = 1500.0,
 ) -> str:
     best_bets = [candidate for candidate in candidates if candidate.status == "BET"]
+    pitcher_candidates = [candidate for candidate in candidates if _prop_family(candidate) == "pitcher"]
+    batter_candidates = [candidate for candidate in candidates if _prop_family(candidate) == "batter"]
+    other_candidates = [candidate for candidate in candidates if _prop_family(candidate) == "other"]
+    pitcher_best_bets = [candidate for candidate in best_bets if _prop_family(candidate) == "pitcher"]
+    batter_best_bets = [candidate for candidate in best_bets if _prop_family(candidate) == "batter"]
+    pitcher_exposure_mxn = sum(candidate.stake_mxn for candidate in pitcher_best_bets)
+    batter_exposure_mxn = sum(candidate.stake_mxn for candidate in batter_best_bets)
     watchlist = [candidate for candidate in candidates if candidate.status == "WATCH"]
     no_bets = [candidate for candidate in candidates if candidate.status == "NO BET"]
     lines = [
@@ -46,6 +91,10 @@ def render_daily_report(
         f"- Games analyzed: {slate_games}",
         f"- Props scored: {len(candidates)}",
         f"- Best bets: {len(best_bets)}",
+        f"- Pitcher best bets: {len(pitcher_best_bets)}",
+        f"- Batter best bets: {len(batter_best_bets)}",
+        f"- Pitcher exposure: {_money(pitcher_exposure_mxn)} / {_money(pitcher_daily_cap_mxn)}",
+        f"- Batter exposure: {_money(batter_exposure_mxn)} / {_money(batter_daily_cap_mxn)}",
         "",
         "## Data Coverage",
         "",
@@ -58,21 +107,19 @@ def render_daily_report(
         lines.extend(f"- {warning}" for warning in warnings)
     else:
         lines.append("- None")
-    lines.extend(
-        [
-            "",
-            "## Props Ranking",
-            "",
-            "| Game | Player | Prop | Side/Line | Odds | Model Prob | EV | Q | M+Ext | Total | Tier | Stake | Notes |",
-            "|------|--------|------|-----------|------|------------|----|---|-------|-------|------|-------|-------|",
-        ]
-    )
-    lines.extend(_candidate_row(candidate) for candidate in sorted(candidates, key=lambda item: item.total_score, reverse=True))
+    lines.extend(["", "## Props Ranking", ""])
+    lines.extend(_ranking_section("Pitcher Props Ranking", pitcher_candidates))
+    lines.extend([""])
+    lines.extend(_ranking_section("Batter Props Ranking", batter_candidates))
+    if other_candidates:
+        lines.extend([""])
+        lines.extend(_ranking_section("Other Props Ranking", other_candidates))
     lines.extend(["", "## Watchlist", ""])
     lines.extend(f"- {candidate.player} {candidate.prop_type}: {candidate.notes}" for candidate in watchlist)
     lines.extend(["", "## Best Bets", ""])
-    for candidate in best_bets:
-        lines.extend(_best_bet_lines(candidate))
+    lines.extend(_best_bets_section("Pitcher Props Best Bets", pitcher_best_bets))
+    lines.extend([""])
+    lines.extend(_best_bets_section("Batter Props Best Bets", batter_best_bets))
     lines.extend(["", "## No-Bet Justifications", ""])
     lines.extend(f"- {candidate.player} {candidate.prop_type}: {candidate.notes}" for candidate in no_bets)
     lines.extend(["", "## Source Log", "", "| Source | Status | Fetched At | Raw Path | Notes |", "|--------|--------|------------|----------|-------|"])

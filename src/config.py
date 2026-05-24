@@ -25,7 +25,11 @@ DEFAULT_TIER_STAKES_MXN = {
 
 @dataclass(frozen=True)
 class CapConfig:
-    daily_u: float = 12.0
+    daily_u: float = 8.0
+    pitcher_daily_u: float = 4.0
+    batter_daily_u: float = 4.0
+    pitcher_daily_mxn: float = 3000.0
+    batter_daily_mxn: float = 1500.0
     player_u: float = 3.0
     game_u: float = 4.0
     team_u: float = 4.0
@@ -80,6 +84,10 @@ def load_config(path: str | Path | None = None) -> AppConfig:
     cap_raw = raw.get("caps", {})
     caps = CapConfig(
         daily_u=_float(cap_raw.get("daily_u"), default_caps.daily_u),
+        pitcher_daily_u=_float(cap_raw.get("pitcher_daily_u"), default_caps.pitcher_daily_u),
+        batter_daily_u=_float(cap_raw.get("batter_daily_u"), default_caps.batter_daily_u),
+        pitcher_daily_mxn=_float(cap_raw.get("pitcher_daily_mxn"), default_caps.pitcher_daily_mxn),
+        batter_daily_mxn=_float(cap_raw.get("batter_daily_mxn"), default_caps.batter_daily_mxn),
         player_u=_float(cap_raw.get("player_u"), default_caps.player_u),
         game_u=_float(cap_raw.get("game_u"), default_caps.game_u),
         team_u=_float(cap_raw.get("team_u"), default_caps.team_u),

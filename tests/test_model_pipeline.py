@@ -6,6 +6,34 @@ from src.pipeline import build_batter_context
 from src.pipeline import project_batter_prop
 
 
+def _bet_candidate(player: str, prop_type: str, total_score: float) -> PropCandidate:
+    return PropCandidate(
+        "2026-05-24",
+        "NYY@BOS",
+        player,
+        "NYY",
+        "BOS",
+        prop_type,
+        "over",
+        1.5,
+        110,
+        "bovada",
+        0.60,
+        1.66,
+        -150,
+        20.0,
+        65.0,
+        8.0,
+        total_score,
+        "STRONG PROP",
+        2.0,
+        500.0,
+        "BET",
+        "bovada,mlb_stats",
+        "Tier thresholds passed",
+    )
+
+
 def test_build_prop_candidates_scores_pitcher_edges():
     props = [
         {
@@ -202,6 +230,42 @@ def test_game_team_and_cluster_caps_reduce_excess_to_watch():
     assert [candidate.status for candidate in capped].count("BET") == 2
     assert [candidate.status for candidate in capped].count("WATCH") == 1
     assert "Correlated cluster cap reached" in next(candidate.notes for candidate in capped if candidate.status == "WATCH")
+
+
+def test_pitcher_and_batter_daily_mxn_caps_are_applied_independently():
+    candidates = [
+        _bet_candidate("Pitcher A", "pitcher_strikeouts", 90.0),
+        _bet_candidate("Pitcher B", "pitcher_walks", 89.0),
+        _bet_candidate("Pitcher C", "pitcher_outs", 88.0),
+        _bet_candidate("Batter A", "batter_total_bases", 87.0),
+        _bet_candidate("Batter B", "batter_hits_runs_rbis", 86.0),
+        _bet_candidate("Batter C", "batter_hits", 85.0),
+    ]
+
+    capped = apply_candidate_caps(
+        candidates,
+        daily_cap_u=8.0,
+        pitcher_daily_cap_u=4.0,
+        batter_daily_cap_u=4.0,
+        pitcher_daily_cap_mxn=1000.0,
+        batter_daily_cap_mxn=1000.0,
+        player_cap_u=10.0,
+        game_cap_u=10.0,
+        team_cap_u=10.0,
+        correlated_cluster_cap_u=10.0,
+    )
+
+    pitcher_bets = [candidate for candidate in capped if candidate.status == "BET" and candidate.prop_type.startswith("pitcher_")]
+    batter_bets = [candidate for candidate in capped if candidate.status == "BET" and candidate.prop_type.startswith("batter_")]
+    pitcher_watch = [candidate for candidate in capped if candidate.status == "WATCH" and candidate.prop_type.startswith("pitcher_")]
+    batter_watch = [candidate for candidate in capped if candidate.status == "WATCH" and candidate.prop_type.startswith("batter_")]
+
+    assert sum(candidate.stake_mxn for candidate in pitcher_bets) == 1000.0
+    assert sum(candidate.stake_mxn for candidate in batter_bets) == 1000.0
+    assert len(pitcher_watch) == 1
+    assert len(batter_watch) == 1
+    assert "Pitcher daily stake cap reached" in pitcher_watch[0].notes
+    assert "Batter daily stake cap reached" in batter_watch[0].notes
 
 
 def test_batter_props_without_context_are_watch_and_never_prime():

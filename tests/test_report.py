@@ -2,6 +2,34 @@ from src.models import PropCandidate, SourceRecord
 from src.report import render_daily_report
 
 
+def _candidate(player: str, prop_type: str, status: str = "BET", stake_u: float = 2.0) -> PropCandidate:
+    return PropCandidate(
+        date="2026-05-20",
+        game="NYY@BOS",
+        player=player,
+        team="BOS",
+        opponent="NYY",
+        prop_type=prop_type,
+        side="over",
+        line=1.5,
+        odds_american=-110,
+        book="bovada",
+        model_prob=0.6,
+        fair_odds_decimal=1.6667,
+        fair_odds_american=-150,
+        ev_pct=9.09,
+        quant_score=64,
+        market_external_score=16,
+        total_score=80,
+        tier="STRONG PROP" if status == "BET" else "WATCH",
+        stake_u=stake_u if status == "BET" else 0,
+        stake_mxn=500 if status == "BET" else 0,
+        status=status,
+        source_coverage="bovada,savant,mlb_stats",
+        notes="Tier thresholds passed; projection=2.40 vs line=1.5; no_vig_prob=0.520",
+    )
+
+
 def test_render_daily_report_contains_required_sections():
     candidate = PropCandidate(
         date="2026-05-20",
@@ -49,6 +77,25 @@ def test_render_daily_report_contains_required_sections():
     assert "## Source Log" in report
 
 
+def test_render_daily_report_splits_pitcher_and_batter_best_bets_and_rankings():
+    pitcher = _candidate("Home Pitcher", "pitcher_strikeouts")
+    batter = _candidate("Home Batter", "batter_total_bases")
+
+    report = render_daily_report("2026-05-20", [pitcher, batter], [], slate_games=1)
+
+    assert "- Pitcher best bets: 1" in report
+    assert "- Batter best bets: 1" in report
+    assert "- Pitcher exposure: $500 MXN / $3,000 MXN" in report
+    assert "- Batter exposure: $500 MXN / $1,500 MXN" in report
+    assert "## Pitcher Props Ranking" in report
+    assert "## Batter Props Ranking" in report
+    assert "### Pitcher Props Best Bets" in report
+    assert "### Batter Props Best Bets" in report
+    assert "Home Pitcher" in report
+    assert "Home Batter" in report
+    assert "u / $" not in report
+
+
 def test_best_bets_include_selection_rationale():
     candidate = PropCandidate(
         date="2026-05-20",
@@ -85,3 +132,4 @@ def test_best_bets_include_selection_rationale():
     assert "total_score=80.0" in report
     assert "Source coverage: bovada,savant,mlb_stats" in report
     assert "projection=6.40 vs line=5.5" in report
+    assert "3.00u" not in report

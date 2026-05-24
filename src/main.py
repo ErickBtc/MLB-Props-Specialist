@@ -132,6 +132,10 @@ def run(argv: list[str] | None = None) -> int:
             pitcher_stats,
             bankroll_unit_mxn=config.bankroll_unit_mxn,
             daily_cap_u=config.caps.daily_u,
+            pitcher_daily_cap_u=config.caps.pitcher_daily_u,
+            batter_daily_cap_u=config.caps.batter_daily_u,
+            pitcher_daily_cap_mxn=config.caps.pitcher_daily_mxn,
+            batter_daily_cap_mxn=config.caps.batter_daily_mxn,
             player_cap_u=config.caps.player_u,
             tier_stakes_u=config.tier_stakes_u,
             game_cap_u=config.caps.game_u,
@@ -148,7 +152,15 @@ def run(argv: list[str] | None = None) -> int:
     cache.write_processed_json(build_candidate_snapshots(candidates, sources, bovada_audit, warnings), "candidate-snapshots")
     if args.append_tracker:
         append_tracker_rows(root / "props_tracker.csv", [candidate for candidate in candidates if candidate.status == "BET"])
-    report = render_daily_report(args.date, candidates, sources, slate_games=len(games), warnings=warnings)
+    report = render_daily_report(
+        args.date,
+        candidates,
+        sources,
+        slate_games=len(games),
+        warnings=warnings,
+        pitcher_daily_cap_mxn=config.caps.pitcher_daily_mxn,
+        batter_daily_cap_mxn=config.caps.batter_daily_mxn,
+    )
     report_path = outputs / f"{args.date}-props-report.md"
     report_path.write_text(report, encoding="utf-8")
     print(f"Report written: {report_path}")

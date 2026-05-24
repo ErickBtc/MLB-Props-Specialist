@@ -2,10 +2,10 @@
 
 ## Bankroll
 
-- Bankroll inicial: 100u = $10,000 MXN.
-- Unidad base: 1u = $100 MXN.
-- Riesgo maximo diario: 12u.
-- Riesgo maximo por jugador: 3u.
+- Bankroll inicial: $10,000 MXN.
+- Stakes fijos por tier: PRIME $1,000 MXN, STRONG $500 MXN, LEAN $300 MXN.
+- Riesgo maximo diario: $3,000 MXN para pitcher props y $1,500 MXN para bateadores.
+- Riesgo maximo por jugador: control interno del modelo para evitar sobreexposicion.
 - No aumentar stake para recuperar perdidas.
 
 ## Tiers
@@ -14,23 +14,24 @@ PRIME:
 
 - Edge claro, datos completos y mercado liquido.
 - Alta conviccion del modelo y contexto sin alertas mayores.
-- Stake sugerido: 1.5u a 3u.
+- Stake fijo: $1,000 MXN.
 
 STRONG:
 
 - EV positivo con buena cobertura, pero menor margen o una alerta controlada.
-- Stake sugerido: 0.75u a 1.5u.
+- Stake fijo: $500 MXN.
 
 LEAN:
 
 - EV moderado o cobertura parcial.
 - Solo se juega si no rompe caps y no desplaza mejores edges.
-- Stake sugerido: 0.25u a 0.75u.
+- Stake fijo: $300 MXN.
 
 ## Caps
 
-- Maximo 12u por dia.
-- Maximo 3u por jugador.
+- Maximo diario de pitcher props: $3,000 MXN.
+- Maximo diario de bateadores: $1,500 MXN.
+- Maximo por jugador: control interno del modelo para evitar sobreexposicion.
 - Props de bateadores usan los caps core de dia, jugador, juego, equipo y correlacion.
 - No apilar picks altamente correlacionados sin ajustar stake.
 - HR y stolen bases de bateadores quedan limitados a LEAN por varianza.
