@@ -226,7 +226,10 @@ def normalize_boxscore_player_results(payload: dict[str, Any]) -> dict[str, dict
             stats = player.get("stats", {})
             pitching = stats.get("pitching", {})
             batting = stats.get("batting", {})
-            metrics: dict[str, float] = {}
+            metrics: dict[str, float] = {
+                "_pitcher_appeared": 1.0 if pitching else 0.0,
+                "_batter_appeared": 1.0 if batting else 0.0,
+            }
             if pitching:
                 metrics.update(
                     {
@@ -252,8 +255,7 @@ def normalize_boxscore_player_results(payload: dict[str, Any]) -> dict[str, dict
                         "batter_hits_runs_rbis": hits + runs + rbi,
                     }
                 )
-            if metrics:
-                results[str(name)] = metrics
+            results[str(name)] = metrics
     return results
 
 

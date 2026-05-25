@@ -130,6 +130,45 @@ def test_auto_grade_frame_pays_fixed_mxn_stake():
     assert graded.loc[0, "profit_u"] == 6.0
 
 
+def test_auto_grade_frame_voids_batter_with_no_plate_appearance():
+    payload = {
+        "teams": {
+            "away": {
+                "players": {
+                    "ID1": {
+                        "person": {"fullName": "Example Batter"},
+                        "stats": {"batting": {}},
+                    }
+                }
+            },
+            "home": {"players": {}},
+        }
+    }
+    frame = pd.DataFrame(
+        [
+            {
+                "date": "2026-05-24",
+                "player": "Example Batter",
+                "prop_type": "batter_total_bases",
+                "side": "over",
+                "line": 1.5,
+                "odds_american": 120,
+                "stake_u": 2.0,
+                "stake_mxn": 500.0,
+                "status": "BET",
+                "wlp": "",
+            },
+        ]
+    )
+
+    graded = auto_grade_frame(frame, normalize_boxscore_player_results(payload), unit_mxn=100.0, date="2026-05-24")
+
+    assert graded.loc[0, "result"] == "DNP"
+    assert graded.loc[0, "wlp"] == "P"
+    assert graded.loc[0, "profit_mxn"] == 0.0
+    assert graded.loc[0, "error_label"] == "DNP-VOID"
+
+
 def test_run_auto_grades_tracker_with_mlb_fetchers(monkeypatch, tmp_path):
     from src import grade
 

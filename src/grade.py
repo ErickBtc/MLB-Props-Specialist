@@ -41,16 +41,35 @@ def grade_row(row: pd.Series, actual_result: float, unit_mxn: float = 100.0) -> 
     return {"wlp": wlp, "profit_u": profit_u, "profit_mxn": profit_mxn}
 
 
-def actual_result_for_prop(row: pd.Series, player_results: dict[str, dict[str, float]]) -> float | None:
+def _metrics_for_player(row: pd.Series, player_results: dict[str, dict[str, float]]) -> dict[str, float] | None:
     player = str(row.get("player", ""))
-    prop_type = str(row.get("prop_type", ""))
-    if player in player_results and prop_type in player_results[player]:
-        return float(player_results[player][prop_type])
+    if player in player_results:
+        return player_results[player]
     normalized = player.lower().strip()
     for result_player, metrics in player_results.items():
-        if result_player.lower().strip() == normalized and prop_type in metrics:
-            return float(metrics[prop_type])
+        if result_player.lower().strip() == normalized:
+            return metrics
     return None
+
+
+def actual_result_for_prop(row: pd.Series, player_results: dict[str, dict[str, float]]) -> float | None:
+    prop_type = str(row.get("prop_type", ""))
+    metrics = _metrics_for_player(row, player_results)
+    if metrics is not None and prop_type in metrics:
+        return float(metrics[prop_type])
+    return None
+
+
+def _is_dnp_void(row: pd.Series, player_results: dict[str, dict[str, float]]) -> bool:
+    metrics = _metrics_for_player(row, player_results)
+    if metrics is None:
+        return False
+    prop_type = str(row.get("prop_type", ""))
+    if prop_type.startswith("batter_"):
+        return metrics.get("_batter_appeared") == 0.0
+    if prop_type.startswith("pitcher_"):
+        return metrics.get("_pitcher_appeared") == 0.0
+    return False
 
 
 def auto_grade_frame(
@@ -74,6 +93,13 @@ def auto_grade_frame(
             continue
         actual_result = actual_result_for_prop(row, player_results)
         if actual_result is None:
+            if _is_dnp_void(row, player_results):
+                graded.at[index, "result"] = "DNP"
+                graded.at[index, "wlp"] = "P"
+                graded.at[index, "profit_u"] = 0.0
+                graded.at[index, "profit_mxn"] = 0.0
+                graded.at[index, "error_label"] = "DNP-VOID"
+                continue
             graded.at[index, "error_label"] = "AUTO-GRADE-MISSING-RESULT"
             continue
         result = grade_row(row, actual_result, unit_mxn=unit_mxn)
