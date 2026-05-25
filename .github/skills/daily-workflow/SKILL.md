@@ -1,90 +1,71 @@
 ---
-name: Flujo Diario de Props (Daily Props Workflow)
-description: "Ejecuta el flujo completo del día: fetch de Bovada → scoring → tracking → grading → review"
-type: skill
+name: daily-workflow
+description: Run the MLB Props Specialist daily slate workflow for an explicit date, including fetch/report, optional confirmed tracker append, post-game grade, and daily review.
+argument-hint: "--date YYYY-MM-DD [fetch|track|grade|review]"
 ---
 
-# Flujo Diario de Props - Skill
+# Daily MLB Props Workflow
 
-Use este skill para ejecutar el pipeline completo del día desde fetch hasta review.
+Use this skill to execute or explain the operational slate sequence. Require a date in `YYYY-MM-DD` format and use `.venv/bin/python` from the workspace root.
 
-## Sintaxis
+## Rules
 
-```
-/daily-props --date YYYY-MM-DD [--no-fetch] [--no-grade] [--no-review] [--no-append]
-```
+- Read `config.json` before quoting current stakes, caps, bankroll unit, or freshness settings.
+- Fetch Bovada data before evaluating a current slate. Bovada is the official source for available lines and odds.
+- Do not invent unavailable lines, outcomes, injuries, weather, or source coverage.
+- Treat missing or stale data as a reported limitation, not as permission to fill a gap.
+- Confirm with the user immediately before a command that includes `--append-tracker`.
+- Run grading and daily review only after games are final or when the user explicitly requests a result check.
 
-## Parámetros
+## Pre-Game: Fetch And Report
 
-- `--date` (requerido): Fecha en formato YYYY-MM-DD
-- `--no-fetch`: Omitir fetch (usar cached data)
-- `--no-grade`: Omitir auto-grading
-- `--no-review`: Omitir daily review
-- `--no-append`: No guardar candidates en props_tracker.csv
-
-## Flujo Estándar
-
-El flujo completo corre estos comandos en orden:
-
-### 1. Fetch + Score
-```bash
-.venv/bin/python src/main.py --date 2026-05-20 --fetch --book bovada --append-tracker
-```
-
-Outputs:
-- `outputs/{date}-props-report.md` - Daily report con candidates
-- `data/processed/{date}-candidate-snapshots.json` - Snapshot de todos los candidates
-- Updates `props_tracker.csv` con BET y WATCH rows
-
-### 2. Auto-Grade (después de games)
-```bash
-.venv/bin/python src/grade.py --date 2026-05-20 --auto
-```
-
-Gradesall BET/WATCH rows con resultados finales.
-
-### 3. Daily Review
-```bash
-.venv/bin/python src/review.py --daily 2026-05-20
-```
-
-Outputs:
-- `reports/daily_reviews/{date}-review.md` - Daily review con lecciones
-
-## Ejemplo Completo
+Run a current fetch and create candidate snapshots and the daily report without updating tracked bets:
 
 ```bash
-# Día 1: Fetch y scoring
-.venv/bin/python src/main.py --date 2026-05-20 --fetch --book bovada --append-tracker
-
-# (Juegos terminan, resultado disponible)
-
-# Día 1+: Grade + Review
-.venv/bin/python src/grade.py --date 2026-05-20 --auto
-.venv/bin/python src/review.py --daily 2026-05-20
+.venv/bin/python src/main.py --date YYYY-MM-DD --fetch --book bovada
 ```
 
-## Archivos Generados
+Expected artifacts:
 
-| Comando | Output | Propósito |
-|---------|--------|-----------|
-| main.py | `outputs/{date}-props-report.md` | Daily props report |
-| main.py | `data/processed/{date}-candidate-snapshots.json` | Raw candidates + audit |
-| main.py | `props_tracker.csv` | Bet tracking (append mode) |
-| grade.py | `props_tracker.csv` | Update GRADE status y resultados |
-| review.py | `reports/daily_reviews/{date}-review.md` | Daily review + lessons |
+- `outputs/YYYY-MM-DD-props-report.md`
+- `data/processed/YYYY-MM-DD-candidate-snapshots.json`
 
-## Troubleshooting
+Explain candidates, `WATCH` decisions, stale-source warnings, and coverage gaps from the generated report.
 
-- **"Module not found"**: Asegúrate de estar en `.venv` → `.venv/bin/activate`
-- **"No props fetched"**: Bovada puede no tener slate para esa fecha
-- **"Stale data warning"**: Fetch se hizo hace mucho; corre con `--fetch` de nuevo
-- **Grade no actualiza**: Los resultados finales deben estar disponibles en MLB Stats
+## Optional: Persist Selected Bets
 
-## Next Steps
+Only after the user explicitly confirms writing selected bets to betting history, run:
 
-Después del flujo diario:
-- Revisar report en `outputs/{date}-props-report.md`
-- Verificar props en `props_tracker.csv`
-- Leer daily review en `reports/daily_reviews/{date}-review.md`
-- Capturar lecciones para mejora continua
+```bash
+.venv/bin/python src/main.py --date YYYY-MM-DD --fetch --book bovada --append-tracker
+```
+
+This workflow may modify `props_tracker.csv`. State that before executing it.
+
+## Post-Game: Grade
+
+Once game results are final, or when explicitly asked to check available results, run:
+
+```bash
+.venv/bin/python src/grade.py --date YYYY-MM-DD --auto
+```
+
+This may update eligible tracked rows in `props_tracker.csv`.
+
+## Post-Grade: Daily Review
+
+After grading, run:
+
+```bash
+.venv/bin/python src/review.py --daily YYYY-MM-DD
+```
+
+Expected artifact:
+
+- `reports/daily_reviews/YYYY-MM-DD-review.md`
+
+## Failure Handling
+
+- If Bovada returns no usable current markets, report that no slate recommendation can be produced from current book data.
+- If source coverage is incomplete or stale, expose the warning in the summary and do not silently compensate.
+- If a command reveals a code defect, stop the operational workflow and use the `MLB Developer` agent for an isolated fix and test pass.

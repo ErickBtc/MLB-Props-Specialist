@@ -1,117 +1,39 @@
 ---
-name: Instrucciones para Código - MLB Props
-description: "Guidance para editar/entender código en src/ - patterns, testing, imports, data structures"
-type: file-instructions
+name: MLB Props Python Code
+description: Guidance for editing Python application modules in src/.
 applyTo: "src/**/*.py"
 ---
 
-# Instrucciones para Código - src/
+# Python Application Instructions
 
-Cuando trabajes con código en `src/`, ten en cuenta estos patterns y convenciones.
+## Module Responsibilities
 
-## Estructura de Módulos
+- `src/config.py` loads `config.json` into configuration dataclasses for stakes, caps, and freshness.
+- `src/models.py` defines `PropCandidate`, `SourceRecord`, and `TRACKER_COLUMNS`.
+- `src/odds.py` and `src/scoring.py` contain odds conversion and score/tier logic.
+- `src/pipeline.py` creates pitcher and batter candidates and applies exposure and market guardrails.
+- `src/fetchers/` contains Bovada, MLB Stats, Savant, and supporting data fetching/cache integration.
+- `src/main.py` coordinates fetching, snapshots, daily report generation, and the optional tracker append.
+- `src/tracker.py`, `src/grade.py`, and `src/review.py` manage tracking, post-game grading, and review reporting.
 
-- **`config.py`** - Carga `config.json`, retorna objeto `Config` con bankroll, stakes, caps, freshness
-- **`models/`** - Pitcher model (`PitcherModel`), scoring logic, probability calculations
-- **`fetchers/`** - Bovada fetcher, MLB Stats fetcher, market data, base cache class
-- **`pipeline.py`** - `build_prop_candidates()` - toma props, games, pitcher_stats; retorna list de candidates
-- **`report.py`** - `render_daily_report()` - genera markdown report
-- **`grade.py`** - Grading logic para bets (win/loss/push)
-- **`review.py`** - Daily/weekly review generation
-- **`snapshots.py`** - `build_candidate_snapshots()` - JSON serialization de candidates
-- **`tracker.py`** - `append_tracker_rows()` - Manejo de `props_tracker.csv`
-- **`freshness.py`** - Warnings para stale data
+## Current Contracts
 
-## Tipos de Datos Importantes
+- `PropCandidate` is a dataclass, not a dictionary. Use its named fields and `to_tracker_row()` for tracker serialization.
+- `SourceRecord` records `source`, `url`, `fetched_at`, `status`, `raw_path`, and `notes`.
+- Use `FetchCache` for fetched and processed data paths rather than introducing separate cache conventions.
+- `src/main.py --append-tracker` appends `BET` candidates selected by the pipeline; do not change tracker semantics incidentally.
+- `WATCH` is used for candidates retained for visibility or restricted by guardrails/caps; it carries zero stake.
+- Pitcher and batter daily MXN caps can be applied independently through `config.json`.
 
-### Candidate
-```python
-{
-    "status": "BET" | "WATCH" | "PASS",
-    "date": "2026-05-20",
-    "player_name": "...",
-    "prop_type": "pitcher_strikeouts | batter_hits | ...",
-    "line": 6.5,
-    "projection": 7.2,
-    "model_probability": 0.68,
-    "fair_odds": -210,
-    "ev": 0.12,  # EV pct
-    "tier": "PRIME" | "STRONG" | "LEAN",
-    "stake_u": 10,  # Units
-    "exposure": {...},  # Exposure check
-    "rationale": "...",
-    "source_coverage": {...}
-}
-```
+## Dependencies And Style
 
-### SourceRecord
-```python
-{
-    "type": "bovada" | "mlb_stats" | "schedule" | ...",
-    "timestamp": "2026-05-20T14:30:00Z",
-    "fresh_minutes": 15,
-    "record": {...}  # Raw data
-}
-```
+- Existing declared dependencies include `pandas`, `requests`, `python-dateutil`, and `pytest`; use them only where they match existing project patterns.
+- Preserve synchronous, typed Python patterns already present in `src/`.
+- Keep comments limited to non-obvious constraints or policy reasons.
+- Do not add external model inputs or relax data-quality and exposure guardrails without an explicit policy change.
 
-## Patterns
+## Verification
 
-1. **Config loading** - Siempre carga `config.json` con `load_config()` para acceder a stakes, caps, bankroll
-2. **Caching** - Usa `FetchCache` para almacenar fetches; no hagas refetch de datos ya cached
-3. **Dates** - Usa strings `YYYY-MM-DD`, no datetime objects
-4. **MXN vs Units** - `tier_stakes_mxn` está en dinero real; `stake_u` está en unidades; `bankroll_unit_mxn` es el factor de conversión
-5. **Candidate filtering** - `candidates` con status BET/WATCH van a tracker; PASS se descarta
-6. **Exposure tracking** - El pipeline valida caps de exposure antes de marcar como BET
-
-## Testing
-
-- Tests viven en `tests/`
-- Fixtures en `tests/fixtures/` (JSON samples, CSVs)
-- Pattern: `test_*.py` con `def test_*():`
-- Usa `pytest` para correr: `.venv/bin/pytest tests/`
-- Importa tipos y funciones del src/ normalmente (pytest agrega src/ al path)
-
-Ejemplo:
-```python
-def test_build_prop_candidates():
-    candidates = build_prop_candidates(
-        props=[...],
-        games=[...],
-        pitcher_stats=[...],
-        bankroll_unit_mxn=1000,
-        # ... otros params
-    )
-    assert len(candidates) > 0
-    assert candidates[0]["status"] in {"BET", "WATCH", "PASS"}
-```
-
-## Error Handling
-
-- **Stale data**: Log warning, no crash. Snapshot captureswarning text para reportar al user.
-- **Missing props**: Return empty list, log en freshness audit
-- **Invalid line/projection**: Skip candidate con rationale "invalid data"
-- **Config missing**: Falla early con mensaje claro del required field
-
-## Output Paths
-
-- Reports: `outputs/{date}-props-report.md`
-- Snapshots: `data/processed/{date}-candidate-snapshots.json`
-- Daily reviews: `reports/daily_reviews/{date}-review.md`
-- Weekly reviews: `reports/weekly_reviews/`
-
-Siempre crea parent directories si no existen.
-
-## Imports
-
-El proyecto NO tiene dependencias externas além de stdlib y requests. No imports:
-- `numpy`, `pandas`, `sklearn`
-- `asyncio` (todo es sync)
-- Custom modules de afuera
-
-Mantén simple: json, pathlib, argparse, dataclasses.
-
-## Comentarios
-
-- Sin comentarios a menos que el WHY sea no-obvio (hidden constraint, workaround, subtle invariant)
-- Nombres de función/variable deben ser self-documenting
-- No documentes QUÉ hace el código, documenta POR QUÉ si es sorprendente
+- For a localized change, run the directly relevant test module, for example `.venv/bin/pytest tests/test_tracker.py`.
+- For pipeline, scoring, config, fetching, reporting, grading, or cross-module behavior changes, run `.venv/bin/pytest`.
+- Development validation should use tests and fixtures; do not run a live fetch or modify `props_tracker.csv` unless the task explicitly requires operational execution.

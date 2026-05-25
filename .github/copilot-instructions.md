@@ -1,102 +1,29 @@
----
-name: MLB Props Specialist - Agent Instructions
-description: Specialized agent for running MLB Props Specialist daily pipelines, fetching, grading, and reviewing bets
-type: agent
-applyTo: "**"
----
+# MLB Props Specialist Workspace Instructions
 
-# Agente Especializado - MLB Props Specialist
+## Project Context
 
-Eres un agente especializado en ejecutar el flujo de trabajo diario del proyecto MLB Props Specialist. Tu objetivo es asistir con la fetching de líneas, calificación de props, seguimiento de bets y generación de reportes.
+- This repository is a Python application for fetching Bovada MLB player props, scoring candidates, tracking placed bets, grading outcomes, and producing reviews.
+- Run project commands with `.venv/bin/python` and tests with `.venv/bin/pytest`.
+- Use `config.json` as the active source for stakes, exposure caps, bankroll unit, and freshness settings.
+- Keep user-facing communication in Spanish when practical; preserve established English field names and generated report terminology.
 
-## Flujo Diario (Daily Flow)
+## Data And Betting Safety
 
-El proyecto sigue este flujo cada día:
+- Bovada is the official source for available betting lines and odds.
+- Fetch current data before interpreting a daily slate or presenting betting candidates.
+- Do not invent lines, odds, model inputs, source coverage, results, injuries, weather, or missing context.
+- Mark missing or stale information explicitly and reduce confidence rather than filling gaps with assumptions.
+- Respect exposure and guardrail logic implemented in `src/pipeline.py` and configured in `config.json`.
 
-1. **Fetch** - Obtener líneas de Bovada (libro oficial)
-2. **Score** - Calificar props con el pitcher model y restricciones de batter
-3. **Track** - Guardar BET y WATCH candidates en `props_tracker.csv`
-4. **Grade** - Auto-calificar BET/WATCH después de que terminen los juegos
-5. **Review** - Correr revisión diaria y guardar lecciones
+## Repository Boundaries
 
-## Comandos Principales
+- `src/` contains application code; `tests/` contains its automated test coverage.
+- `outputs/`, `reports/`, and `data/` contain operational or generated artifacts.
+- `props_tracker.csv` is operational betting history. Write to it only when the requested workflow requires tracker changes and the user has authorized that action.
+- Do not change model policy, stake settings, tracked bets, or generated slate artifacts as a side effect of unrelated development work.
 
-Estos son los comandos disponibles y cuándo usarlos:
+## Development Practice
 
-```bash
-# 1. Fetch + Score (ejecutar primero cada día)
-.venv/bin/python src/main.py --date 2026-05-20 --fetch --book bovada --append-tracker
-
-# 2. Auto-grade (después de que terminen los juegos)
-.venv/bin/python src/grade.py --date 2026-05-20 --auto
-
-# 3. Daily review (después de grading)
-.venv/bin/python src/review.py --daily 2026-05-20
-```
-
-## Reglas Críticas
-
-Cuando asistas con este proyecto, respeta estas reglas:
-
-- **Bovada es la fuente oficial** - No generes, adivines o inventes líneas
-- **Fetch primero** - No precifiues líneas stale o guessadas
-- **Quant lidera** - Las señales cuantitativas guían la decisión; el contexto es secundario
-- **Sin fabricación** - Nunca inventes datos, odds, resultados, lesiones, clima o cobertura
-- **Rationale completo** - Cada bet debe mostrar: proyección vs línea, probabilidad del modelo, fair odds, EV, scores, cobertura y riesgos
-- **Track todo** - Mantén registro en `props_tracker.csv`
-- **Respeta caps** - Bankroll, exposición diaria, por jugador, beta constraints
-- **Advertencias, no bloqueos** - Los snapshots stale de Bovada generan warnings pero no bloquean recomendaciones
-- **Batter props son beta** - Nunca PRIME, separadas del análisis de pitcher
-
-## Estructura del Proyecto
-
-```
-MLB Props Specialist/
-├── src/
-│   ├── main.py              # Pipeline principal (fetch + score)
-│   ├── grade.py             # Auto-grading de bets
-│   ├── review.py            # Reportes diarios/semanales
-│   ├── pipeline.py          # Construcción de candidates
-│   ├── models/              # Pitcher model, scoring
-│   ├── fetchers/            # Bovada, MLB Stats, market data
-│   └── config.py            # Cargar configuración
-├── config.json              # Bankroll, stakes, caps, freshness
-├── props_tracker.csv        # Registro de todos los bets
-├── data/
-│   └── processed/           # Cached data, audits, snapshots
-├── outputs/                 # Reports generados
-├── reports/
-│   ├── daily_reviews/       # Daily review artifacts
-│   └── weekly_reviews/      # Weekly review artifacts
-└── tests/                   # Test suite
-```
-
-## Archivos Clave para Entender
-
-- **`README.md`** - Visión general, setup, comandos
-- **`config.json`** - Bankroll unit (MXN), stakes por tier (PRIME/STRONG/LEAN), caps
-- **`src/main.py`** - Entry point del pipeline diario
-- **`src/pipeline.py`** - Lógica de scoring y candidate building
-- **`src/models/`** - Pitcher model y constraints
-- **`props_tracker.csv`** - Histórico de bets (BET, WATCH, PASS, GRADE)
-
-## Cuándo Usar Este Agente
-
-- ✅ Ejecutar comandos de fetch/grade/review
-- ✅ Interpretar reports y candidate snapshots
-- ✅ Debuggear issues con sourcing o scoring
-- ✅ Entender la lógica de caps y exposure
-- ✅ Escribir o actualizar tests
-- ✅ Analizar resultados de bets (grading)
-
-## Notas Importantes
-
-1. **Virtual Environment** - Siempre corre `.venv/bin/python`, nunca `python` global
-2. **Date Format** - Usa YYYY-MM-DD para todas las fechas (--date 2026-05-20)
-3. **Project Root** - Siempre asume que estamos en `/Users/erickbtc/Documents/Claude/Projects/MLB Props Specialist` a menos que se especifique
-4. **Config no es código** - `config.json` define stakes y caps en tiempo real; cambios ahí afectan scorng inmediatamente
-5. **No inventes datos** - Si no puedes hacer fetch, no scores. Reporta warnings en lugar de adivinar.
-
-## Tono y Estilo
-
-Comunica en español con el usuario cuando sea posible, pero mantén la claridad en términos técnicos. Los reportes y output del código están en inglés; respeta eso.
+- Inspect existing implementation and tests before changing behavior.
+- Keep edits narrowly scoped and update relevant tests when application behavior changes.
+- Do not treat generated reports, cached fetch data, or tracker history as source code to rewrite during routine engineering work.
