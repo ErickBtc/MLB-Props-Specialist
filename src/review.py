@@ -53,7 +53,11 @@ def summarize_by_prop_type(frame: pd.DataFrame) -> dict[str, dict]:
         losses = int((group["wlp"] == "L").sum())
         pushes = int((group["wlp"] == "P").sum())
         profit = round(float(pd.to_numeric(group["profit_u"], errors="coerce").fillna(0.0).sum()), 3)
-        summary[str(prop_type)] = {"record": f"{wins}-{losses}-{pushes}", "profit_u": profit}
+        if "profit_mxn" in group:
+            profit_mxn = _numeric_sum(group, "profit_mxn")
+        else:
+            profit_mxn = round(float(_numeric_column(group, "profit_u").sum()) * 100.0, 2)
+        summary[str(prop_type)] = {"record": f"{wins}-{losses}-{pushes}", "profit_u": profit, "profit_mxn": profit_mxn}
     return summary
 
 
@@ -101,14 +105,14 @@ def _calibration_lines(frame: pd.DataFrame) -> list[str]:
 
 def _core_split_lines(frame: pd.DataFrame) -> list[str]:
     if frame.empty or "prop_type" not in frame:
-        return ["- Pitcher core: 0-0-0 / 0.0u", "- Batter core: 0-0-0 / 0.0u"]
+        return ["- Pitcher core: 0-0-0 / $0.00 MXN", "- Batter core: 0-0-0 / $0.00 MXN"]
     pitcher = frame[frame["prop_type"].astype(str).str.startswith("pitcher_")]
     batter = frame[frame["prop_type"].astype(str).str.startswith("batter_")]
-    pitcher_profit = round(float(_numeric_column(pitcher, "profit_u").sum()), 3)
-    batter_profit = round(float(_numeric_column(batter, "profit_u").sum()), 3)
+    pitcher_profit = _numeric_sum(pitcher, "profit_mxn")
+    batter_profit = _numeric_sum(batter, "profit_mxn")
     return [
-        f"- Pitcher core: {_record(pitcher)} / {pitcher_profit}u",
-        f"- Batter core: {_record(batter)} / {batter_profit}u",
+        f"- Pitcher core: {_record(pitcher)} / {_money(pitcher_profit)}",
+        f"- Batter core: {_record(batter)} / {_money(batter_profit)}",
     ]
 
 
@@ -147,14 +151,12 @@ def render_daily_review(date: str, frame: pd.DataFrame) -> str:
     summary = summarize_by_prop_type(day) if not day.empty else {}
     risked_mxn = _numeric_sum(day, "stake_mxn")
     profit_mxn = _numeric_sum(day, "profit_mxn")
-    profit_u = _numeric_sum(day, "profit_u")
     lines = [
         f"# MLB Props Daily Review - {date}",
         "",
         f"- Picks graded: {len(day)}",
         f"- Risked: {_money(risked_mxn)}",
         f"- Net Profit: {_money(profit_mxn)}",
-        f"- Net Units: {profit_u:+.3f}u",
         f"- ROI: {_roi_pct(profit_mxn, risked_mxn):.2f}%",
         f"- Brier Score: {brier_score(day):.5f}",
         "",
@@ -162,7 +164,7 @@ def render_daily_review(date: str, frame: pd.DataFrame) -> str:
         "",
     ]
     for prop_type, values in summary.items():
-        lines.append(f"- {prop_type}: {values['record']} / {values['profit_u']}u")
+        lines.append(f"- {prop_type}: {values['record']} / {_money(values['profit_mxn'])}")
     lines.extend(["", "## Error Labels", ""])
     if "error_label" in day:
         labels = day["error_label"].fillna("").value_counts()
@@ -209,7 +211,7 @@ def render_weekly_review(week: str, frame: pd.DataFrame) -> str:
         "",
     ]
     for prop_type, values in summarize_by_prop_type(frame).items():
-        lines.append(f"- {prop_type}: {values['record']} / {values['profit_u']}u")
+        lines.append(f"- {prop_type}: {values['record']} / {_money(values['profit_mxn'])}")
     lines.extend(["", "## Core Split", ""])
     lines.extend(_core_split_lines(frame))
     lines.extend(["", "## Calibration", ""])

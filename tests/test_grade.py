@@ -24,6 +24,16 @@ def test_grade_row_over_win():
     assert graded["profit_u"] == 2.727
 
 
+def test_grade_row_uses_mxn_stake_for_fixed_stake_profit():
+    row = pd.Series({"side": "over", "line": 1.5, "stake_u": 2, "stake_mxn": 500, "odds_american": 120})
+
+    graded = grade_row(row, actual_result=2, unit_mxn=100.0)
+
+    assert graded["wlp"] == "W"
+    assert graded["profit_mxn"] == 600.0
+    assert graded["profit_u"] == 6.0
+
+
 def test_normalize_boxscore_player_results_extracts_pitching_and_batting():
     payload = {
         "teams": {
@@ -80,7 +90,7 @@ def test_auto_grade_frame_updates_bet_and_watch_only():
     assert list(graded["wlp"]) == ["W", "L", ""]
     assert list(graded["result"]) == [6.0, 1.0, ""]
     assert list(graded["profit_u"]) == [1.818, 0.0, ""]
-    assert list(graded["profit_mxn"]) == [181.8, 0.0, ""]
+    assert list(graded["profit_mxn"]) == [181.82, 0.0, ""]
 
 
 def test_auto_grade_frame_respects_requested_date():
@@ -94,6 +104,30 @@ def test_auto_grade_frame_respects_requested_date():
     graded = auto_grade_frame(frame, {"Example Pitcher": {"pitcher_strikeouts": 6.0}}, unit_mxn=100.0, date="2026-05-20")
 
     assert list(graded["wlp"]) == ["W", ""]
+
+
+def test_auto_grade_frame_pays_fixed_mxn_stake():
+    frame = pd.DataFrame(
+        [
+            {
+                "date": "2026-05-24",
+                "player": "Example Batter",
+                "prop_type": "batter_total_bases",
+                "side": "over",
+                "line": 1.5,
+                "odds_american": 120,
+                "stake_u": 2.0,
+                "stake_mxn": 500.0,
+                "status": "BET",
+                "wlp": "",
+            },
+        ]
+    )
+
+    graded = auto_grade_frame(frame, {"Example Batter": {"batter_total_bases": 2.0}}, unit_mxn=100.0, date="2026-05-24")
+
+    assert graded.loc[0, "profit_mxn"] == 600.0
+    assert graded.loc[0, "profit_u"] == 6.0
 
 
 def test_run_auto_grades_tracker_with_mlb_fetchers(monkeypatch, tmp_path):

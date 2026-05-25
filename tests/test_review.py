@@ -73,8 +73,9 @@ def test_render_daily_review_includes_roi_calibration_and_core_split():
 
     assert "ROI: 120.00%" in review
     assert "## Core Split" in review
-    assert "- Pitcher core: 1-0-0 / 1.2u" in review
-    assert "- Batter core: 0-0-0 / 0.0u" in review
+    assert "- Pitcher core: 1-0-0 / $120.00 MXN" in review
+    assert "- Batter core: 0-0-0 / $0.00 MXN" in review
+    assert "Net Units" not in review
     assert "## Calibration" in review
     assert "0.60-0.69: 1-0 / avg model 0.600" in review
     assert "## Source Coverage" in review
@@ -108,7 +109,7 @@ def test_render_daily_review_excludes_open_bets_and_watch_rows_from_metrics():
     assert "- Picks graded: 1" in review
     assert "- Risked: $500.00 MXN" in review
     assert "- Net Profit: $600.00 MXN" in review
-    assert "- pitcher_strikeouts: 1-0-0 / 2.4u" in review
+    assert "- pitcher_strikeouts: 1-0-0 / $600.00 MXN" in review
     assert "- Excluded open BET rows: 1" in review
     assert "- Excluded WATCH rows: 1" in review
     assert "W: Taj Bradley over 4.5" in review
@@ -158,5 +159,5 @@ def test_render_weekly_review_excludes_watch_rows_from_metrics():
     review = render_weekly_review("2026-W21", frame)
 
     assert "- Graded rows: 1" in review
-    assert "- Pitcher core: 1-0-0 / 1.2u" in review
-    assert "- Batter core: 0-0-0 / 0.0u" in review
+    assert "- Pitcher core: 1-0-0 / $120.00 MXN" in review
+    assert "- Batter core: 0-0-0 / $0.00 MXN" in review

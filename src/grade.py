@@ -20,7 +20,14 @@ def profit_for_result(stake_u: float, odds_american: int, wlp: str) -> float:
     return round(float(stake_u) * 100.0 / abs(odds_american), 3)
 
 
-def grade_row(row: pd.Series, actual_result: float) -> dict:
+def _stake_mxn_for_row(row: pd.Series, unit_mxn: float) -> float:
+    stake_mxn = row.get("stake_mxn", "")
+    if not pd.isna(stake_mxn) and str(stake_mxn).strip():
+        return float(stake_mxn)
+    return float(row["stake_u"]) * unit_mxn
+
+
+def grade_row(row: pd.Series, actual_result: float, unit_mxn: float = 100.0) -> dict:
     line = float(row["line"])
     side = str(row["side"]).lower()
     if actual_result == line:
@@ -29,8 +36,9 @@ def grade_row(row: pd.Series, actual_result: float) -> dict:
         wlp = "W" if actual_result > line else "L"
     else:
         wlp = "W" if actual_result < line else "L"
-    profit_u = profit_for_result(float(row["stake_u"]), int(row["odds_american"]), wlp)
-    return {"wlp": wlp, "profit_u": profit_u, "profit_mxn": round(profit_u * 100.0, 2)}
+    profit_mxn = round(profit_for_result(_stake_mxn_for_row(row, unit_mxn), int(row["odds_american"]), wlp), 2)
+    profit_u = round(profit_mxn / unit_mxn, 3)
+    return {"wlp": wlp, "profit_u": profit_u, "profit_mxn": profit_mxn}
 
 
 def actual_result_for_prop(row: pd.Series, player_results: dict[str, dict[str, float]]) -> float | None:
@@ -68,12 +76,11 @@ def auto_grade_frame(
         if actual_result is None:
             graded.at[index, "error_label"] = "AUTO-GRADE-MISSING-RESULT"
             continue
-        result = grade_row(row, actual_result)
-        profit_u = result["profit_u"]
+        result = grade_row(row, actual_result, unit_mxn=unit_mxn)
         graded.at[index, "result"] = actual_result
         graded.at[index, "wlp"] = result["wlp"]
-        graded.at[index, "profit_u"] = profit_u
-        graded.at[index, "profit_mxn"] = round(profit_u * unit_mxn, 2)
+        graded.at[index, "profit_u"] = result["profit_u"]
+        graded.at[index, "profit_mxn"] = result["profit_mxn"]
     return graded
 
 
