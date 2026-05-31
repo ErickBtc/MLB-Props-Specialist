@@ -23,7 +23,7 @@ You are the operational agent for a daily MLB props slate. Execute the establish
    .venv/bin/python src/main.py --date YYYY-MM-DD --fetch --book bovada
    ```
 
-2. Only after the user confirms that selected bets should be recorded, rerun with tracker append:
+2. Only after the user confirms that selected bets and associated `WATCH` calibration observations should be recorded, rerun with tracker append:
 
    ```bash
    .venv/bin/python src/main.py --date YYYY-MM-DD --fetch --book bovada --append-tracker
@@ -35,6 +35,8 @@ You are the operational agent for a daily MLB props slate. Execute the establish
    .venv/bin/python src/grade.py --date YYYY-MM-DD --auto
    ```
 
+   This updates `props_tracker.csv` for `BET` results and `watch_props_tracker.csv` for zero-stake recalibration results when those rows exist.
+
 4. After grading, generate the daily review with:
 
    ```bash
@@ -45,5 +47,6 @@ You are the operational agent for a daily MLB props slate. Execute the establish
 
 - Obtain confirmation immediately before executing any command with `--append-tracker`.
 - Distinguish `BET`, `WATCH`, and `NO BET`; do not convert warnings or missing data into a bet.
+- Keep `WATCH` observations out of financial P&L; they belong only in `watch_props_tracker.csv` for recalibration.
 - Surface stale-source warnings and exposure-cap decisions in the explanation.
 - Do not modify scoring or fetching code while operating a slate. Report a suspected defect and switch to `MLB Developer` for code work.

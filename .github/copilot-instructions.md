@@ -19,7 +19,9 @@
 
 - `src/` contains application code; `tests/` contains its automated test coverage.
 - `outputs/`, `reports/`, and `data/` contain operational or generated artifacts.
-- `props_tracker.csv` is operational betting history. Write to it only when the requested workflow requires tracker changes and the user has authorized that action.
+- `props_tracker.csv` is operational betting history and must contain only `BET` rows.
+- `watch_props_tracker.csv` is the zero-stake `WATCH` recalibration ledger and must not be counted as betting P&L.
+- Write to either tracker only when the requested workflow requires tracker changes and the user has authorized that action.
 - Do not change model policy, stake settings, tracked bets, or generated slate artifacts as a side effect of unrelated development work.
 
 ## Development Practice

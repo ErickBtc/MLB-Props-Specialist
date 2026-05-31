@@ -1,7 +1,7 @@
 import pandas as pd
 
 from src.models import PropCandidate, TRACKER_COLUMNS
-from src.tracker import append_tracker_rows, tracker_key
+from src.tracker import append_tracker_rows, deduplicate_tracker_rows, tracker_key
 
 
 def _candidate(player: str = "Example Pitcher", status: str = "BET") -> PropCandidate:
@@ -53,3 +53,30 @@ def test_append_tracker_rows_deduplicates_existing_picks(tmp_path):
     assert second.skipped_existing == 1
     assert list(frame["player"]) == ["Example Pitcher", "Other Pitcher"]
     assert list(frame["status"]) == ["BET", "WATCH"]
+
+
+def test_deduplicate_tracker_rows_prefers_graded_observation():
+    open_row = _candidate("Watch Pitcher", "WATCH").to_tracker_row()
+    open_row["notes"] = "open"
+    graded_row = dict(open_row)
+    graded_row.update({"result": 7.0, "wlp": "W", "notes": "graded"})
+
+    frame = pd.DataFrame([graded_row, open_row], columns=TRACKER_COLUMNS)
+
+    result = deduplicate_tracker_rows(frame)
+
+    assert len(result) == 1
+    assert result.iloc[0]["wlp"] == "W"
+    assert result.iloc[0]["notes"] == "graded"
+
+
+def test_deduplicate_tracker_rows_keeps_latest_equally_graded_observation():
+    old_row = _candidate().to_tracker_row()
+    old_row.update({"result": 7.0, "wlp": "W", "notes": "old"})
+    new_row = dict(old_row)
+    new_row["notes"] = "new"
+
+    result = deduplicate_tracker_rows(pd.DataFrame([old_row, new_row], columns=TRACKER_COLUMNS))
+
+    assert len(result) == 1
+    assert result.iloc[0]["notes"] == "new"

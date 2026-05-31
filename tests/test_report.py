@@ -133,3 +133,23 @@ def test_best_bets_include_selection_rationale():
     assert "Source coverage: bovada,savant,mlb_stats" in report
     assert "projection=6.40 vs line=5.5" in report
     assert "3.00u" not in report
+
+
+def test_render_daily_report_separates_observe_rows_from_watchlist():
+    watch = _candidate("Watch Pitcher", "pitcher_hits_allowed", status="WATCH")
+    observe = _candidate("Unknown Batter", "batter_hits", status="OBSERVE")
+    observe = PropCandidate(
+        **{
+            **observe.__dict__,
+            "tier": "OBSERVE",
+            "status": "OBSERVE",
+            "notes": "missing batter context; observe_reason=missing_context",
+        }
+    )
+
+    report = render_daily_report("2026-05-20", [watch, observe], [], slate_games=1)
+
+    assert "## Watchlist" in report
+    assert "- Watch Pitcher pitcher_hits_allowed" in report
+    assert "## Observations" in report
+    assert "- Unknown Batter batter_hits: missing batter context; observe_reason=missing_context" in report

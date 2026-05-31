@@ -32,7 +32,7 @@ def test_data_gate_blocks_missing_book_line():
     assert "missing book line" in result.reason
 
 
-def test_prime_prop_classification():
+def test_prime_prop_classification_is_temporarily_disabled():
     coverage = Coverage(has_book_line=True, has_pitcher_confirmed=True, has_stat_context=True, has_odds=True)
     result = score_prop(
         ScoreInput(
@@ -55,8 +55,9 @@ def test_prime_prop_classification():
     assert result.quant_score == 74
     assert result.market_external_score == 17
     assert result.total_score == 91
-    assert result.tier == "PRIME PROP"
-    assert result.stake_u == 3.0
+    assert result.tier == "STRONG PROP"
+    assert result.stake_u == 2.0
+    assert "prime_disabled" in result.reason
 
 
 def test_low_quant_cannot_be_saved_by_market():
@@ -118,6 +119,6 @@ def test_daily_caps_reduce_excess_to_watch():
         classify_tier(ev_pct=10, quant_score=70, market_external_score=15, prop_type="pitcher_strikeouts", player=f"P{i}")
         for i in range(4)
     ]
-    capped = apply_daily_caps(scored, daily_cap_u=8.0, player_cap_u=3.0)
+    capped = apply_daily_caps(scored, daily_cap_u=6.0, player_cap_u=3.0)
     assert sum(item.stake_u for item in capped) == 6.0
     assert capped[-1].tier == "WATCH"

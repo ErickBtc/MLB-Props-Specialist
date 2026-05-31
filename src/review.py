@@ -37,6 +37,14 @@ def _reviewable_frame(frame: pd.DataFrame) -> pd.DataFrame:
     return frame[_executed_bet_mask(frame) & _graded_mask(frame)].copy()
 
 
+def _watch_reviewable_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    if frame.empty:
+        return frame.copy()
+    if "status" in frame:
+        frame = frame[frame["status"].fillna("").astype(str).eq("WATCH")]
+    return frame[_graded_mask(frame)].copy()
+
+
 def brier_score(frame: pd.DataFrame) -> float:
     graded = frame[frame["wlp"].isin(["W", "L"])].copy()
     if graded.empty:
@@ -145,7 +153,30 @@ def _pick_detail_lines(day: pd.DataFrame) -> list[str]:
     return lines
 
 
-def render_daily_review(date: str, frame: pd.DataFrame) -> str:
+def _watch_recalibration_lines(frame: pd.DataFrame) -> list[str]:
+    watch = _watch_reviewable_frame(frame)
+    lines = [
+        "",
+        "## Watch Recalibration",
+        "",
+        f"- Graded WATCH observations: {len(watch)}",
+        f"- WATCH record: {_record(watch)}",
+        "",
+        "### Calibration Buckets",
+        "",
+    ]
+    lines.extend(_calibration_lines(watch))
+    lines.extend(["", "### Source Coverage", ""])
+    if "source_coverage" in watch:
+        coverage = watch["source_coverage"].fillna("").value_counts()
+        source_lines = [f"- {label}: {count}" for label, count in coverage.items() if label]
+        lines.extend(source_lines or ["- No source coverage recorded."])
+    else:
+        lines.append("- No source coverage recorded.")
+    return lines
+
+
+def render_daily_review(date: str, frame: pd.DataFrame, watch_frame: pd.DataFrame | None = None) -> str:
     raw_day = frame[frame["date"] == date].copy()
     day = _reviewable_frame(raw_day)
     summary = summarize_by_prop_type(day) if not day.empty else {}
@@ -179,6 +210,9 @@ def render_daily_review(date: str, frame: pd.DataFrame) -> str:
         lines.extend(f"- {label}: {count}" for label, count in coverage.items() if label)
     else:
         lines.append("- No source coverage recorded.")
+    if watch_frame is not None:
+        watch_day = watch_frame[watch_frame["date"] == date].copy()
+        lines.extend(_watch_recalibration_lines(watch_day))
     lines.extend(["", "## Excluded Rows", ""])
     lines.extend(_excluded_row_lines(raw_day))
     lines.extend(["", "## Pick Details", ""])
@@ -194,7 +228,7 @@ def render_daily_review(date: str, frame: pd.DataFrame) -> str:
     return "\n".join(lines) + "\n"
 
 
-def render_weekly_review(week: str, frame: pd.DataFrame) -> str:
+def render_weekly_review(week: str, frame: pd.DataFrame, watch_frame: pd.DataFrame | None = None) -> str:
     frame = _reviewable_frame(frame)
     risked_mxn = _numeric_sum(frame, "stake_mxn")
     profit_mxn = _numeric_sum(frame, "profit_mxn")
@@ -222,6 +256,8 @@ def render_weekly_review(week: str, frame: pd.DataFrame) -> str:
         lines.extend(f"- {label}: {count}" for label, count in coverage.items() if label)
     else:
         lines.append("- No source coverage recorded.")
+    if watch_frame is not None:
+        lines.extend(_watch_recalibration_lines(watch_frame))
     lines.extend(["", "## Adjustment Rules", "", "- Minor prop-type adjustments require n >= 20.", "- Scoring changes require n >= 50 or a confirmed bug."])
     return "\n".join(lines) + "\n"
 
@@ -242,11 +278,13 @@ def run(argv: list[str] | None = None) -> int:
         print(f"Tracker not found: {tracker_path}")
         return 1
     frame = pd.read_csv(tracker_path)
+    watch_path = root / "watch_props_tracker.csv"
+    watch_frame = pd.read_csv(watch_path) if watch_path.exists() else None
     if args.daily:
-        output = render_daily_review(args.daily, frame)
+        output = render_daily_review(args.daily, frame, watch_frame)
         path = root / "reports" / "daily_reviews" / f"{args.daily}-review.md"
     elif args.weekly:
-        output = render_weekly_review(args.weekly, frame)
+        output = render_weekly_review(args.weekly, frame, watch_frame)
         path = root / "reports" / "weekly_reviews" / f"{args.weekly}-review.md"
     else:
         print("Use --daily YYYY-MM-DD or --weekly YYYY-Www")

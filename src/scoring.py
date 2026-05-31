@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+PRIME_DISABLED = True
+
 
 @dataclass(frozen=True)
 class Coverage:
@@ -63,6 +65,18 @@ def _coverage_block_reason(coverage: Coverage) -> str:
 def classify_tier(ev_pct: float, quant_score: float, market_external_score: float, prop_type: str, player: str) -> ScoreResult:
     total_score = quant_score + market_external_score
     if ev_pct >= 8 and total_score >= 78 and quant_score >= 64:
+        if PRIME_DISABLED:
+            return ScoreResult(
+                quant_score,
+                market_external_score,
+                total_score,
+                "STRONG PROP",
+                2.0,
+                "BET",
+                "Tier thresholds passed; prime_disabled",
+                prop_type,
+                player,
+            )
         return ScoreResult(quant_score, market_external_score, total_score, "PRIME PROP", 3.0, "BET", "Tier thresholds passed", prop_type, player)
     if ev_pct >= 6 and total_score >= 72 and quant_score >= 58:
         return ScoreResult(quant_score, market_external_score, total_score, "STRONG PROP", 2.0, "BET", "Tier thresholds passed", prop_type, player)

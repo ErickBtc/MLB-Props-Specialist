@@ -82,6 +82,7 @@ def render_daily_report(
     pitcher_exposure_mxn = sum(candidate.stake_mxn for candidate in pitcher_best_bets)
     batter_exposure_mxn = sum(candidate.stake_mxn for candidate in batter_best_bets)
     watchlist = [candidate for candidate in candidates if candidate.status == "WATCH"]
+    observations = [candidate for candidate in candidates if candidate.status == "OBSERVE"]
     no_bets = [candidate for candidate in candidates if candidate.status == "NO BET"]
     lines = [
         f"# MLB Props Report - {date}",
@@ -91,6 +92,8 @@ def render_daily_report(
         f"- Games analyzed: {slate_games}",
         f"- Props scored: {len(candidates)}",
         f"- Best bets: {len(best_bets)}",
+        f"- Watchlist: {len(watchlist)}",
+        f"- Observations: {len(observations)}",
         f"- Pitcher best bets: {len(pitcher_best_bets)}",
         f"- Batter best bets: {len(batter_best_bets)}",
         f"- Pitcher exposure: {_money(pitcher_exposure_mxn)} / {_money(pitcher_daily_cap_mxn)}",
@@ -116,6 +119,11 @@ def render_daily_report(
         lines.extend(_ranking_section("Other Props Ranking", other_candidates))
     lines.extend(["", "## Watchlist", ""])
     lines.extend(f"- {candidate.player} {candidate.prop_type}: {candidate.notes}" for candidate in watchlist)
+    lines.extend(["", "## Observations", ""])
+    if observations:
+        lines.extend(f"- {candidate.player} {candidate.prop_type}: {candidate.notes}" for candidate in observations)
+    else:
+        lines.append("- None")
     lines.extend(["", "## Best Bets", ""])
     lines.extend(_best_bets_section("Pitcher Props Best Bets", pitcher_best_bets))
     lines.extend([""])

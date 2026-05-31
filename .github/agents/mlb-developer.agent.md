@@ -20,7 +20,7 @@ You are the engineering agent for this repository. Work on source code, automate
 ## Operational Boundaries
 
 - Do not fetch live slate data during ordinary code validation; use tests and fixtures.
-- Do not append to, rewrite, or grade `props_tracker.csv` unless the user explicitly requests an operational action.
+- Do not append to, rewrite, or grade `props_tracker.csv` or `watch_props_tracker.csv` unless the user explicitly requests an operational action.
 - Do not alter `config.json` stakes or exposure caps as part of a code refactor unless the user explicitly changes policy.
 - Do not present cached or generated outputs as current betting recommendations.
 

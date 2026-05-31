@@ -75,7 +75,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--fetch", action="store_true", help="Fetch source data")
     parser.add_argument("--project-root", default=".", help="Project root path")
     parser.add_argument("--config", default="config.json", help="Config JSON path")
-    parser.add_argument("--append-tracker", action="store_true", help="Append BET and WATCH candidates to props_tracker.csv")
+    parser.add_argument(
+        "--append-tracker",
+        action="store_true",
+        help="Append BET candidates to props_tracker.csv and WATCH candidates to watch_props_tracker.csv",
+    )
     return parser
 
 
@@ -152,6 +156,9 @@ def run(argv: list[str] | None = None) -> int:
     cache.write_processed_json(build_candidate_snapshots(candidates, sources, bovada_audit, warnings), "candidate-snapshots")
     if args.append_tracker:
         append_tracker_rows(root / "props_tracker.csv", [candidate for candidate in candidates if candidate.status == "BET"])
+        append_tracker_rows(
+            root / "watch_props_tracker.csv", [candidate for candidate in candidates if candidate.status == "WATCH"]
+        )
     report = render_daily_report(
         args.date,
         candidates,

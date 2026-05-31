@@ -34,13 +34,13 @@ Explain candidates, `WATCH` decisions, stale-source warnings, and coverage gaps 
 
 ## Optional: Persist Selected Bets
 
-Only after the user explicitly confirms writing selected bets to betting history, run:
+Only after the user explicitly confirms writing selected bets and associated `WATCH` calibration observations, run:
 
 ```bash
 .venv/bin/python src/main.py --date YYYY-MM-DD --fetch --book bovada --append-tracker
 ```
 
-This workflow may modify `props_tracker.csv`. State that before executing it.
+This workflow may modify `props_tracker.csv` with `BET` rows and `watch_props_tracker.csv` with zero-stake `WATCH` rows. State that before executing it.
 
 ## Post-Game: Grade
 
@@ -50,7 +50,7 @@ Once game results are final, or when explicitly asked to check available results
 .venv/bin/python src/grade.py --date YYYY-MM-DD --auto
 ```
 
-This may update eligible tracked rows in `props_tracker.csv`.
+This may update eligible rows in both `props_tracker.csv` and `watch_props_tracker.csv`.
 
 ## Post-Grade: Daily Review
 

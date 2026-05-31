@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import unicodedata
 
 import pandas as pd
 
 from src.config import load_config
 from src.fetchers.base import FetchCache
 from src.fetchers.mlb_stats import fetch_boxscore, fetch_schedule
+
+TRACKER_FILENAMES = ("props_tracker.csv", "watch_props_tracker.csv")
 
 
 def profit_for_result(stake_u: float, odds_american: int, wlp: str) -> float:
@@ -25,6 +28,11 @@ def _stake_mxn_for_row(row: pd.Series, unit_mxn: float) -> float:
     if not pd.isna(stake_mxn) and str(stake_mxn).strip():
         return float(stake_mxn)
     return float(row["stake_u"]) * unit_mxn
+
+
+def _normalize_name(value: str) -> str:
+    normalized = unicodedata.normalize("NFKD", value)
+    return "".join(char for char in normalized if not unicodedata.combining(char)).lower().strip()
 
 
 def grade_row(row: pd.Series, actual_result: float, unit_mxn: float = 100.0) -> dict:
@@ -45,9 +53,9 @@ def _metrics_for_player(row: pd.Series, player_results: dict[str, dict[str, floa
     player = str(row.get("player", ""))
     if player in player_results:
         return player_results[player]
-    normalized = player.lower().strip()
+    normalized = _normalize_name(player)
     for result_player, metrics in player_results.items():
-        if result_player.lower().strip() == normalized:
+        if _normalize_name(result_player) == normalized:
             return metrics
     return None
 
@@ -121,17 +129,18 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 def run(argv: list[str] | None = None) -> int:
     args = build_arg_parser().parse_args(argv)
-    tracker_path = Path(args.project_root) / "props_tracker.csv"
+    root = Path(args.project_root)
+    tracker_path = root / TRACKER_FILENAMES[0]
     if not tracker_path.exists():
         print(f"Tracker not found: {tracker_path}")
         return 1
-    frame = pd.read_csv(tracker_path)
+    tracker_paths = [root / filename for filename in TRACKER_FILENAMES if (root / filename).exists()]
     if args.auto:
         config_path = Path(args.config)
         if not config_path.is_absolute():
-            config_path = Path(args.project_root) / config_path
+            config_path = root / config_path
         config = load_config(config_path)
-        cache = FetchCache(Path(args.project_root) / "data", args.date)
+        cache = FetchCache(root / "data", args.date)
         schedule, _schedule_record = fetch_schedule(args.date, cache)
         player_results: dict[str, dict[str, float]] = {}
         for game in schedule:
@@ -140,13 +149,18 @@ def run(argv: list[str] | None = None) -> int:
                 continue
             boxscore_results, _record = fetch_boxscore(int(game_pk), cache)
             player_results.update(boxscore_results)
-        frame = auto_grade_frame(frame, player_results, unit_mxn=config.bankroll_unit_mxn, date=args.date)
-        frame.to_csv(tracker_path, index=False)
-        print(f"Auto-graded tracker rows for {args.date}: {tracker_path}")
+        for path in tracker_paths:
+            frame = pd.read_csv(path)
+            frame = auto_grade_frame(frame, player_results, unit_mxn=config.bankroll_unit_mxn, date=args.date)
+            frame.to_csv(path, index=False)
+            print(f"Auto-graded tracker rows for {args.date}: {path}")
         return 0
-    open_rows = frame[(frame["date"] == args.date) & (frame["wlp"].fillna("") == "")]
-    print(f"Rows needing manual result entry for {args.date}: {len(open_rows)}")
-    print("Enter actual results in props_tracker.csv, then rerun daily review.")
+    open_rows = 0
+    for path in tracker_paths:
+        frame = pd.read_csv(path)
+        open_rows += len(frame[(frame["date"] == args.date) & (frame["wlp"].fillna("") == "")])
+    print(f"Rows needing manual result entry for {args.date}: {open_rows}")
+    print("Enter actual results in the tracker ledgers, then rerun daily review.")
     return 0
 
 

@@ -71,6 +71,39 @@ def test_actual_result_for_prop_returns_supported_metric():
     assert actual_result_for_prop(row, player_results) == 5.0
 
 
+def test_actual_result_for_prop_matches_player_names_without_accents():
+    player_results = {"José Ramírez": {"batter_total_bases": 3.0}}
+    row = pd.Series({"player": "Jose Ramirez", "prop_type": "batter_total_bases"})
+
+    assert actual_result_for_prop(row, player_results) == 3.0
+
+
+def test_auto_grade_frame_voids_accent_normalized_batter_dnp():
+    frame = pd.DataFrame(
+        [
+            {
+                "date": "2026-05-23",
+                "player": "Carlos Narvaez",
+                "prop_type": "batter_total_bases",
+                "side": "over",
+                "line": 1.5,
+                "odds_american": 120,
+                "stake_u": 0.0,
+                "stake_mxn": 0.0,
+                "status": "WATCH",
+                "wlp": "",
+            }
+        ]
+    )
+    player_results = {"Carlos Narváez": {"_batter_appeared": 0.0, "_pitcher_appeared": 0.0}}
+
+    graded = auto_grade_frame(frame, player_results, unit_mxn=100.0, date="2026-05-23")
+
+    assert graded.loc[0, "result"] == "DNP"
+    assert graded.loc[0, "wlp"] == "P"
+    assert graded.loc[0, "error_label"] == "DNP-VOID"
+
+
 def test_auto_grade_frame_updates_bet_and_watch_only():
     frame = pd.DataFrame(
         [
@@ -169,7 +202,7 @@ def test_auto_grade_frame_voids_batter_with_no_plate_appearance():
     assert graded.loc[0, "error_label"] == "DNP-VOID"
 
 
-def test_run_auto_grades_tracker_with_mlb_fetchers(monkeypatch, tmp_path):
+def test_run_auto_grades_bet_and_watch_trackers_with_mlb_fetchers(monkeypatch, tmp_path):
     from src import grade
 
     tracker = pd.DataFrame(
@@ -210,13 +243,37 @@ def test_run_auto_grades_tracker_with_mlb_fetchers(monkeypatch, tmp_path):
         columns=TRACKER_COLUMNS,
     )
     tracker.to_csv(tmp_path / "props_tracker.csv", index=False)
+    watch = tracker.copy()
+    watch.loc[0, "player"] = "Example Batter"
+    watch.loc[0, "prop_type"] = "batter_total_bases"
+    watch.loc[0, "line"] = 1.5
+    watch.loc[0, "odds_american"] = 120
+    watch.loc[0, "stake_u"] = 0.0
+    watch.loc[0, "stake_mxn"] = 0.0
+    watch.loc[0, "tier"] = "WATCH"
+    watch.loc[0, "status"] = "WATCH"
+    watch.to_csv(tmp_path / "watch_props_tracker.csv", index=False)
 
     monkeypatch.setattr(grade, "fetch_schedule", lambda date, cache: ([{"game_pk": 12345}], object()))
-    monkeypatch.setattr(grade, "fetch_boxscore", lambda game_pk, cache: ({"Example Pitcher": {"pitcher_strikeouts": 6.0}}, object()))
+    monkeypatch.setattr(
+        grade,
+        "fetch_boxscore",
+        lambda game_pk, cache: (
+            {
+                "Example Pitcher": {"pitcher_strikeouts": 6.0},
+                "Example Batter": {"batter_total_bases": 1.0},
+            },
+            object(),
+        ),
+    )
 
     exit_code = grade.run(["--date", "2026-05-20", "--auto", "--project-root", str(tmp_path)])
 
-    frame = pd.read_csv(tmp_path / "props_tracker.csv")
+    bet_frame = pd.read_csv(tmp_path / "props_tracker.csv")
+    watch_frame = pd.read_csv(tmp_path / "watch_props_tracker.csv")
     assert exit_code == 0
-    assert frame.loc[0, "result"] == 6.0
-    assert frame.loc[0, "wlp"] == "W"
+    assert bet_frame.loc[0, "result"] == 6.0
+    assert bet_frame.loc[0, "wlp"] == "W"
+    assert watch_frame.loc[0, "result"] == 1.0
+    assert watch_frame.loc[0, "wlp"] == "L"
+    assert watch_frame.loc[0, "profit_mxn"] == 0.0

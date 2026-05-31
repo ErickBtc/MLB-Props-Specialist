@@ -77,7 +77,7 @@ def test_run_fetch_reports_coverage_drop_warning(monkeypatch, tmp_path):
     assert "Bovada coverage dropped 30.0%" in report
 
 
-def test_run_append_tracker_appends_only_bet_candidates(monkeypatch, tmp_path):
+def test_run_append_tracker_routes_bet_and_watch_candidates(monkeypatch, tmp_path):
     from src import main
 
     source = SourceRecord("bovada", "https://example.test", "2026-05-20T12:00:00-06:00", "ok", "raw.json", "ok")
@@ -89,11 +89,14 @@ def test_run_append_tracker_appends_only_bet_candidates(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "build_prop_candidates", lambda *args, **kwargs: candidates)
 
     exit_code = run(["--date", "2026-05-20", "--fetch", "--append-tracker", "--project-root", str(tmp_path)])
-    frame = pd.read_csv(tmp_path / "props_tracker.csv")
+    bet_frame = pd.read_csv(tmp_path / "props_tracker.csv")
+    watch_frame = pd.read_csv(tmp_path / "watch_props_tracker.csv")
 
     assert exit_code == 0
-    assert list(frame["player"]) == ["Bet Pitcher"]
-    assert list(frame["status"]) == ["BET"]
+    assert list(bet_frame["player"]) == ["Bet Pitcher"]
+    assert list(bet_frame["status"]) == ["BET"]
+    assert list(watch_frame["player"]) == ["Watch Pitcher"]
+    assert list(watch_frame["status"]) == ["WATCH"]
 
 
 def test_run_fetch_wires_split_pool_caps(monkeypatch, tmp_path):

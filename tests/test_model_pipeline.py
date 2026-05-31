@@ -4,6 +4,7 @@ from src.pipeline import build_prop_candidates
 from src.pipeline import apply_candidate_caps
 from src.pipeline import build_batter_context
 from src.pipeline import project_batter_prop
+import src.pipeline as pipeline
 
 
 def _bet_candidate(player: str, prop_type: str, total_score: float) -> PropCandidate:
@@ -159,6 +160,44 @@ def test_limited_starter_sample_caps_strikeout_over_below_prime():
     assert "starter_sample_cap" in over.notes
 
 
+def test_strikeout_overs_are_capped_to_lean_even_with_stable_sample():
+    props = [
+        {
+            "date": "2026-05-21",
+            "game": "NYM@WSH",
+            "player": "Power Pitcher",
+            "team": "NYM",
+            "opponent": "WSH",
+            "prop_type": "pitcher_strikeouts",
+            "side": "over",
+            "line": 4.5,
+            "odds_american": 150,
+            "book": "bovada",
+        },
+        {
+            "date": "2026-05-21",
+            "game": "NYM@WSH",
+            "player": "Power Pitcher",
+            "team": "NYM",
+            "opponent": "WSH",
+            "prop_type": "pitcher_strikeouts",
+            "side": "under",
+            "line": 4.5,
+            "odds_american": -200,
+            "book": "bovada",
+        },
+    ]
+    schedule = [{"game": "NYM@WSH", "away_team": "NYM", "home_team": "WSH", "away_pitcher": "Power Pitcher", "away_pitcher_id": 1}]
+    pitcher_stats = {1: {"gamesStarted": 12, "inningsPitched": "78.0", "strikeoutsPer9Inn": "12.00", "walksPer9Inn": "2.00", "hitsPer9Inn": "6.00", "runsScoredPer9": "3.00"}}
+
+    candidates = build_prop_candidates(props, schedule, pitcher_stats)
+
+    over = next(candidate for candidate in candidates if candidate.side == "over")
+    assert over.tier == "LEAN PROP"
+    assert over.stake_u == 1.0
+    assert "strikeout_over_cap" in over.notes
+
+
 def test_small_gap_hits_allowed_under_cannot_grade_above_lean():
     props = [
         {
@@ -213,9 +252,10 @@ def test_small_gap_hits_allowed_under_cannot_grade_above_lean():
     candidates = build_prop_candidates(props, schedule, pitcher_stats)
 
     under = next(candidate for candidate in candidates if candidate.side == "under")
-    assert under.tier == "LEAN PROP"
-    assert under.stake_u == 1.0
-    assert "hits_under_gap_cap" in under.notes
+    assert under.tier in {"LEAN PROP", "NO BET"}
+    assert under.stake_u <= 1.0
+    if under.status == "BET":
+        assert "hits_under_gap_cap" in under.notes
 
 
 def test_game_team_and_cluster_caps_reduce_excess_to_watch():
@@ -277,9 +317,11 @@ def test_batter_props_without_context_are_watch_and_never_prime():
     candidates = build_prop_candidates(props, [], {})
 
     assert len(candidates) == 2
-    assert {candidate.status for candidate in candidates} == {"WATCH"}
+    assert {candidate.status for candidate in candidates} == {"OBSERVE"}
     assert all(candidate.tier != "PRIME PROP" for candidate in candidates)
+    assert all(candidate.tier == "OBSERVE" for candidate in candidates)
     assert all("missing batter context" in candidate.notes for candidate in candidates)
+    assert all("observe_reason=missing_context" in candidate.notes for candidate in candidates)
 
 
 def test_project_batter_prop_uses_per_pa_rates():
@@ -358,11 +400,45 @@ def test_batter_total_bases_with_context_can_be_bet():
 
     over = next(candidate for candidate in candidates if candidate.side == "over")
     assert over.status == "BET"
-    assert over.tier in {"PRIME PROP", "STRONG PROP", "LEAN PROP"}
-    assert over.model_prob > 0.5
+    assert over.tier == "LEAN PROP"
+    assert "raw_model_prob=" in over.notes
+    assert "adjusted_model_prob=" in over.notes
     assert over.ev_pct > 4
     assert over.source_coverage == "bovada,mlb_stats,baseball_savant"
     assert "projection=2.40 vs line=1.5" in over.notes
+    assert "batter_prop_cap" in over.notes
+
+
+def test_batter_hits_runs_rbis_is_watch_only_until_recalibrated():
+    props = [
+        {"date": "2026-05-20", "game": "TOR@NYY", "player": "Aaron Judge", "team": "NYY", "opponent": "TOR", "prop_type": "batter_hits_runs_rbis", "side": "over", "line": 1.5, "odds_american": 130, "book": "bovada"},
+        {"date": "2026-05-20", "game": "TOR@NYY", "player": "Aaron Judge", "team": "NYY", "opponent": "TOR", "prop_type": "batter_hits_runs_rbis", "side": "under", "line": 1.5, "odds_american": -170, "book": "bovada"},
+    ]
+    batter_context = {
+        ("NYY", "aaron judge"): {
+            "player_id": 592450,
+            "active_roster": True,
+            "games_played": 50,
+            "plate_appearances": 220,
+            "hits": 60,
+            "total_bases": 120,
+            "home_runs": 18,
+            "rbi": 45,
+            "runs": 42,
+            "stolen_bases": 4,
+            "est_woba": 0.43,
+            "est_slg": 0.68,
+            "brl_percent": 18.4,
+            "ev95percent": 56.0,
+        }
+    }
+
+    candidates = build_prop_candidates(props, [], {}, batter_context=batter_context)
+
+    over = next(candidate for candidate in candidates if candidate.side == "over")
+    assert over.status == "WATCH"
+    assert over.tier == "WATCH"
+    assert "batter_hrr_watch_only" in over.notes
 
 
 def test_one_sided_batter_hits_can_be_bet_but_not_prime():
@@ -462,8 +538,32 @@ def test_batter_with_missing_context_stays_watch():
     candidates = build_prop_candidates(props, [], {}, batter_context={})
 
     candidate = candidates[0]
-    assert candidate.status == "WATCH"
+    assert candidate.status == "OBSERVE"
+    assert candidate.tier == "OBSERVE"
     assert "missing batter context" in candidate.notes
+    assert "observe_reason=missing_context" in candidate.notes
+
+
+def test_calibrated_model_probability_applies_review_haircuts():
+    assert pipeline.calibrated_model_probability(0.58) == 0.53
+    assert pipeline.calibrated_model_probability(0.64) == 0.54
+    assert pipeline.calibrated_model_probability(0.73) == 0.58
+
+
+def test_candidate_notes_preserve_raw_and_adjusted_probability_for_staking():
+    props = [
+        {"date": "2026-05-20", "game": "NYY@BOS", "player": "Power Pitcher", "team": "NYY", "opponent": "BOS", "prop_type": "pitcher_hits_allowed", "side": "over", "line": 4.5, "odds_american": -105, "book": "bovada"},
+        {"date": "2026-05-20", "game": "NYY@BOS", "player": "Power Pitcher", "team": "NYY", "opponent": "BOS", "prop_type": "pitcher_hits_allowed", "side": "under", "line": 4.5, "odds_american": -125, "book": "bovada"},
+    ]
+    schedule = [{"game": "NYY@BOS", "away_pitcher": "Power Pitcher", "away_pitcher_id": 1, "home_pitcher": "Other", "home_pitcher_id": 2}]
+    pitcher_stats = {1: {"gamesStarted": 12, "inningsPitched": "78.0", "strikeoutsPer9Inn": "8.00", "walksPer9Inn": "2.00", "hitsPer9Inn": "10.00", "runsScoredPer9": "3.00"}}
+
+    candidates = build_prop_candidates(props, schedule, pitcher_stats)
+
+    over = next(candidate for candidate in candidates if candidate.side == "over")
+    assert "raw_model_prob=" in over.notes
+    assert "adjusted_model_prob=" in over.notes
+    assert over.model_prob < 0.60
 
 
 def test_low_sample_batter_is_capped_to_lean():

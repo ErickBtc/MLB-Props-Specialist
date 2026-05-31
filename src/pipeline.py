@@ -32,6 +32,18 @@ BATTER_PROP_TYPES = {
 HIGH_VARIANCE_BATTER_PROPS = {"batter_home_runs", "batter_stolen_bases"}
 LOW_PA_SAMPLE = 100.0
 
+
+def calibrated_model_probability(raw_probability: float) -> float:
+    """Conservative post-review probability used for EV, fair odds, and staking."""
+    probability = float(raw_probability)
+    if probability >= 0.70:
+        probability -= 0.15
+    elif probability >= 0.60:
+        probability -= 0.10
+    elif probability >= 0.50:
+        probability -= 0.05
+    return round(min(max(probability, 0.01), 0.99), 4)
+
 def _is_batter_prop(prop_type: str) -> bool:
     return prop_type.startswith("batter_")
 
@@ -330,11 +342,40 @@ def _force_watch(score: ScoreResult, reason_tag: str) -> ScoreResult:
     return replace(score, tier="WATCH", stake_u=0.0, status="WATCH", reason=reason)
 
 
+def _append_note(notes: str, tag: str) -> str:
+    if tag in notes:
+        return notes
+    return f"{notes}; {tag}" if notes else tag
+
+
+def _watch_reason_for_score(score: ScoreResult) -> str | None:
+    if score.status != "WATCH":
+        return None
+    if "Good thesis below bet threshold" in score.reason:
+        return "watch_reason=below_threshold"
+    return "watch_reason=manual_watch"
+
+
+def _watch_reason_for_cap(cap_reason: str) -> str:
+    if "Correlated cluster" in cap_reason:
+        return "watch_reason=correlation_cap"
+    if "daily" in cap_reason.lower():
+        return "watch_reason=daily_cap"
+    if "Player" in cap_reason:
+        return "watch_reason=player_cap"
+    if "Game" in cap_reason:
+        return "watch_reason=game_cap"
+    if "Team" in cap_reason:
+        return "watch_reason=team_cap"
+    return "watch_reason=cap"
+
+
 def _calibrate_score(score: ScoreResult, prop_type: str, side: str, stats: dict[str, Any], signed_edge: float) -> ScoreResult:
     if prop_type == "pitcher_strikeouts" and side == "over":
         games_started = _float_stat(stats, "gamesStarted", _float_stat(stats, "gamesPlayed", 0.0))
         if games_started < 8.0:
             score = _downgrade_to_lean(score, "starter_sample_cap")
+        score = _downgrade_to_lean(score, "strikeout_over_cap")
     if prop_type == "pitcher_hits_allowed" and side == "under" and signed_edge < 0.75:
         score = _downgrade_to_lean(score, "hits_under_gap_cap")
     score = _cap_prime(score, "external_context_cap")
@@ -349,6 +390,10 @@ def _calibrate_batter_score(score: ScoreResult, prop_type: str, context: dict[st
         score = _downgrade_to_lean(score, "low_pa_sample_cap")
     if prop_type in HIGH_VARIANCE_BATTER_PROPS:
         score = _downgrade_to_lean(score, "high_variance_cap")
+    if prop_type == "batter_hits_runs_rbis":
+        score = _force_watch(score, "batter_hrr_watch_only")
+    elif prop_type.startswith("batter_"):
+        score = _downgrade_to_lean(score, "batter_prop_cap")
     if not paired_market:
         score = _cap_prime(score, "single_sided_cap")
     return score
@@ -387,6 +432,7 @@ def _candidate_from_prop(
     bankroll_unit_mxn: float,
     tier_stakes_u: dict[str, float] | None,
     tier_stakes_mxn: dict[str, float] | None,
+    raw_model_prob: float | None = None,
 ) -> PropCandidate:
     fair_decimal = fair_decimal_odds(model_prob)
     stake_u = _stake_u_for_tier(score.tier, score.status, tier_stakes_u)
@@ -395,6 +441,12 @@ def _candidate_from_prop(
         f"{score.reason}; projection={projection:.2f} vs line={float(prop['line']):.1f}; "
         f"no_vig_prob={fair_market_prob:.3f}"
     )
+    if raw_model_prob is not None and round(float(raw_model_prob), 4) != round(float(model_prob), 4):
+        notes = _append_note(notes, f"raw_model_prob={float(raw_model_prob):.4f}")
+        notes = _append_note(notes, f"adjusted_model_prob={float(model_prob):.4f}")
+    watch_reason = _watch_reason_for_score(score)
+    if watch_reason:
+        notes = _append_note(notes, watch_reason)
     return PropCandidate(
         date=str(prop["date"]),
         game=str(prop["game"]),
@@ -423,6 +475,7 @@ def _candidate_from_prop(
 
 
 def _watch_batter_candidate(prop: dict[str, Any], reason: str) -> PropCandidate:
+    notes = _append_note(reason, "observe_reason=missing_context")
     return PropCandidate(
         date=str(prop["date"]),
         game=str(prop["game"]),
@@ -441,12 +494,12 @@ def _watch_batter_candidate(prop: dict[str, Any], reason: str) -> PropCandidate:
         quant_score=0.0,
         market_external_score=0.0,
         total_score=0.0,
-        tier="WATCH",
+        tier="OBSERVE",
         stake_u=0.0,
         stake_mxn=0.0,
-        status="WATCH",
+        status="OBSERVE",
         source_coverage="bovada",
-        notes=reason,
+        notes=notes,
     )
 
 
@@ -498,6 +551,8 @@ def _score_batter_prop(
     side = str(prop.get("side", ""))
     line = float(prop["line"])
     signed_edge = _edge_for_side(projection, line, side)
+    raw_model_prob = model_prob
+    model_prob = calibrated_model_probability(raw_model_prob)
     ev_pct = expected_value_pct(model_prob, int(prop["odds_american"]))
     score_input = ScoreInput(
         projection_edge_pts=_batter_projection_edge_pts(signed_edge, line),
@@ -533,6 +588,7 @@ def _score_batter_prop(
         bankroll_unit_mxn,
         tier_stakes_u,
         tier_stakes_mxn,
+        raw_model_prob=raw_model_prob,
     )
 
 
@@ -605,7 +661,9 @@ def apply_candidate_caps(
         elif team_used + candidate.stake_u > team_cap_u:
             cap_reason = "Team stake cap reached"
         if cap_reason:
-            capped.append(replace(candidate, status="WATCH", tier="WATCH", stake_u=0.0, stake_mxn=0.0, notes=f"{candidate.notes}; {cap_reason}"))
+            notes = _append_note(candidate.notes, cap_reason)
+            notes = _append_note(notes, _watch_reason_for_cap(cap_reason))
+            capped.append(replace(candidate, status="WATCH", tier="WATCH", stake_u=0.0, stake_mxn=0.0, notes=notes))
             continue
         used_daily[cap_scope] = daily_used + daily_stake
         used_by_player[player_key] = player_used + candidate.stake_u
@@ -711,7 +769,8 @@ def build_prop_candidates(
                 has_odds=True,
             )
             if projection is None:
-                model_prob = fair_probs[side]
+                raw_model_prob = fair_probs[side]
+                model_prob = calibrated_model_probability(raw_model_prob)
                 ev_pct = expected_value_pct(model_prob, int(prop["odds_american"]))
                 score_input = ScoreInput(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ev_pct, str(prop["prop_type"]), str(prop["player"]))
                 score = score_prop(score_input, coverage)
@@ -727,12 +786,14 @@ def build_prop_candidates(
                         bankroll_unit_mxn,
                         tier_stakes_u,
                         tier_stakes_mxn,
+                        raw_model_prob=raw_model_prob,
                     )
                 )
                 continue
             games_started = _float_stat(stats, "gamesStarted", _float_stat(stats, "gamesPlayed", 0.0))
             signed_edge = _edge_for_side(projection, float(prop["line"]), side)
-            model_prob = _model_probability(fair_probs[side], signed_edge, float(prop["line"]), games_started)
+            raw_model_prob = _model_probability(fair_probs[side], signed_edge, float(prop["line"]), games_started)
+            model_prob = calibrated_model_probability(raw_model_prob)
             ev_pct = expected_value_pct(model_prob, int(prop["odds_american"]))
             score_input = ScoreInput(
                 projection_edge_pts=_projection_edge_pts(signed_edge, float(prop["line"])),
@@ -763,6 +824,7 @@ def build_prop_candidates(
                     bankroll_unit_mxn,
                     tier_stakes_u,
                     tier_stakes_mxn,
+                    raw_model_prob=raw_model_prob,
                 )
             )
     return apply_candidate_caps(

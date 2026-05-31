@@ -15,6 +15,7 @@ PRIME:
 - Edge claro, datos completos y mercado liquido.
 - Alta conviccion del modelo y contexto sin alertas mayores.
 - Stake fijo: $1,000 MXN.
+- Estado actual: desactivado temporalmente hasta que el modelo valide calibracion con muestra suficiente.
 
 STRONG:
 
@@ -36,6 +37,9 @@ LEAN:
 - No apilar picks altamente correlacionados sin ajustar stake.
 - HR y stolen bases de bateadores quedan limitados a LEAN por varianza.
 - Mercados one-sided de bateadores quedan limitados a STRONG.
+- Batter H+R+RBI queda en WATCH-only hasta nueva calibracion.
+- Pitcher strikeout overs quedan limitados a LEAN mientras se reconstruyen guardrails de rol, pitch count y matchup.
+- WATCH se reserva para candidatos con senal de modelo; OBSERVE se usa para lineas con contexto faltante.
 
 ## Reglas de Muestra y Ajuste
 

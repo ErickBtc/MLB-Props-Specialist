@@ -19,13 +19,13 @@ Default bet sizes are explicit by tier: PRIME $1,000 MXN, STRONG $500 MXN, LEAN 
 
 ## Daily Flow
 
-1. Update bankroll and open props tracker.
+1. Update bankroll and open the BET and WATCH trackers.
 2. Fetch Bovada lines first.
 3. Load supporting market and player context sources.
 4. Score props with pitcher and batter core model guardrails.
 5. Place only qualifying bets within tier and exposure caps.
-6. Save the report, candidate snapshots and optional tracker rows.
-7. Auto-grade BET and WATCH rows after games finish.
+6. Save the report, candidate snapshots and optional BET/WATCH tracker rows.
+7. Auto-grade rows in both ledgers after games finish.
 8. Run the daily review and append lessons.
 
 ## Commands
@@ -36,6 +36,12 @@ These commands are available in the project CLI.
 .venv/bin/python src/main.py --date 2026-05-20 --fetch --book bovada --append-tracker
 .venv/bin/python src/grade.py --date 2026-05-20 --auto
 .venv/bin/python src/review.py --daily 2026-05-20
+```
+
+To split or re-normalize legacy combined tracker rows:
+
+```bash
+.venv/bin/python -m src.migrate_trackers --project-root .
 ```
 
 VS Code tasks are configured for the same flow.
@@ -50,6 +56,10 @@ Generated outputs: `outputs/`
 
 Candidate snapshots: `data/processed/YYYY-MM-DD-candidate-snapshots.json`
 
+Betting history: `props_tracker.csv`
+
+WATCH recalibration observations: `watch_props_tracker.csv`
+
 ## Core Rules
 
 - Bovada is the official book for available lines and bet placement decisions.
@@ -58,6 +68,7 @@ Candidate snapshots: `data/processed/YYYY-MM-DD-candidate-snapshots.json`
 - Never fabricate data, lines, odds, results, injuries, weather, or source coverage.
 - Every best bet must show its rationale: projection vs line, model probability, fair odds, EV, scores, source coverage and risk notes.
 - Track every bet in `props_tracker.csv`.
+- Store zero-stake `WATCH` observations only in `watch_props_tracker.csv`; they are calibration evidence, not betting P&L.
 - Respect bankroll, daily exposure, player exposure, game/team exposure, and correlation caps.
 - Stale Bovada snapshots warn in the report; they do not block recommendations.
 - Batter props are core candidates with volatility and sample-size guardrails, and are separated from pitcher core performance in reviews.

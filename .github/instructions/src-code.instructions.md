@@ -14,15 +14,15 @@ applyTo: "src/**/*.py"
 - `src/pipeline.py` creates pitcher and batter candidates and applies exposure and market guardrails.
 - `src/fetchers/` contains Bovada, MLB Stats, Savant, and supporting data fetching/cache integration.
 - `src/main.py` coordinates fetching, snapshots, daily report generation, and the optional tracker append.
-- `src/tracker.py`, `src/grade.py`, and `src/review.py` manage tracking, post-game grading, and review reporting.
+- `src/tracker.py`, `src/migrate_trackers.py`, `src/grade.py`, and `src/review.py` manage tracking, ledger migration, post-game grading, and review reporting.
 
 ## Current Contracts
 
 - `PropCandidate` is a dataclass, not a dictionary. Use its named fields and `to_tracker_row()` for tracker serialization.
 - `SourceRecord` records `source`, `url`, `fetched_at`, `status`, `raw_path`, and `notes`.
 - Use `FetchCache` for fetched and processed data paths rather than introducing separate cache conventions.
-- `src/main.py --append-tracker` appends `BET` candidates selected by the pipeline; do not change tracker semantics incidentally.
-- `WATCH` is used for candidates retained for visibility or restricted by guardrails/caps; it carries zero stake.
+- `src/main.py --append-tracker` appends `BET` candidates to `props_tracker.csv` and `WATCH` candidates to `watch_props_tracker.csv`; do not change tracker semantics incidentally.
+- `WATCH` is used for zero-stake recalibration observations retained for visibility or restricted by guardrails/caps; it must not contribute to betting P&L.
 - Pitcher and batter daily MXN caps can be applied independently through `config.json`.
 
 ## Dependencies And Style
@@ -36,4 +36,4 @@ applyTo: "src/**/*.py"
 
 - For a localized change, run the directly relevant test module, for example `.venv/bin/pytest tests/test_tracker.py`.
 - For pipeline, scoring, config, fetching, reporting, grading, or cross-module behavior changes, run `.venv/bin/pytest`.
-- Development validation should use tests and fixtures; do not run a live fetch or modify `props_tracker.csv` unless the task explicitly requires operational execution.
+- Development validation should use tests and fixtures; do not run a live fetch or modify either tracker CSV unless the task explicitly requires operational execution.

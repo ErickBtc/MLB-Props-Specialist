@@ -1,6 +1,6 @@
 import pandas as pd
 
-from src.review import brier_score, render_daily_review, render_weekly_review, summarize_by_prop_type
+from src.review import brier_score, render_daily_review, render_weekly_review, run, summarize_by_prop_type
 
 
 def test_brier_score():
@@ -161,3 +161,79 @@ def test_render_weekly_review_excludes_watch_rows_from_metrics():
     assert "- Graded rows: 1" in review
     assert "- Pitcher core: 1-0-0 / $120.00 MXN" in review
     assert "- Batter core: 0-0-0 / $0.00 MXN" in review
+
+
+def test_separate_watch_recalibration_does_not_affect_financial_reviews():
+    bets = pd.DataFrame(
+        {
+            "date": ["2026-05-20"],
+            "prop_type": ["pitcher_strikeouts"],
+            "tier": ["LEAN PROP"],
+            "status": ["BET"],
+            "model_prob": [0.6],
+            "wlp": ["W"],
+            "player": ["Example Pitcher"],
+            "side": ["over"],
+            "line": [4.5],
+            "odds_american": [120],
+            "stake_u": [1.0],
+            "stake_mxn": [100.0],
+            "profit_u": [1.2],
+            "profit_mxn": [120.0],
+            "error_label": [""],
+            "source_coverage": ["bovada,mlb_stats"],
+        }
+    )
+    watch = pd.DataFrame(
+        {
+            "date": ["2026-05-20"],
+            "prop_type": ["batter_total_bases"],
+            "tier": ["WATCH"],
+            "status": ["WATCH"],
+            "model_prob": [0.55],
+            "wlp": ["L"],
+            "source_coverage": ["bovada"],
+        }
+    )
+
+    daily = render_daily_review("2026-05-20", bets, watch)
+    weekly = render_weekly_review("2026-W21", bets, watch)
+
+    for review in (daily, weekly):
+        assert "- Risked: $100.00 MXN" in review
+        assert "- Net Profit: $120.00 MXN" in review
+        assert "## Watch Recalibration" in review
+        assert "- Graded WATCH observations: 1" in review
+        assert "- WATCH record: 0-1-0" in review
+
+
+def test_run_daily_review_loads_watch_tracker_when_present(tmp_path):
+    bets = pd.DataFrame(
+        {
+            "date": ["2026-05-20"],
+            "status": ["BET"],
+            "stake_u": [1.0],
+            "stake_mxn": [100.0],
+            "profit_mxn": [100.0],
+            "profit_u": [1.0],
+            "wlp": ["W"],
+            "prop_type": ["pitcher_strikeouts"],
+            "model_prob": [0.6],
+        }
+    )
+    watch = pd.DataFrame(
+        {
+            "date": ["2026-05-20"],
+            "status": ["WATCH"],
+            "wlp": ["L"],
+            "prop_type": ["batter_total_bases"],
+            "model_prob": [0.55],
+        }
+    )
+    bets.to_csv(tmp_path / "props_tracker.csv", index=False)
+    watch.to_csv(tmp_path / "watch_props_tracker.csv", index=False)
+
+    assert run(["--daily", "2026-05-20", "--project-root", str(tmp_path)]) == 0
+    output = (tmp_path / "reports" / "daily_reviews" / "2026-05-20-review.md").read_text()
+    assert "## Watch Recalibration" in output
+    assert "- WATCH record: 0-1-0" in output
