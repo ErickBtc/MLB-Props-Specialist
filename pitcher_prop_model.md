@@ -14,6 +14,8 @@ Core inputs:
 
 Adjust down for pitch count limits, tough contact profile, low chase opponents, weather delays or early bullpen plans.
 
+Strikeout overs are temporarily restricted: limited starter samples move to WATCH, and stable starter samples are capped at LEAN while role, pitch-count and matchup guardrails are rebuilt.
+
 ## Outs / Innings Pitched
 
 Core inputs:

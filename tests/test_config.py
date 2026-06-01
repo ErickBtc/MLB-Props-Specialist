@@ -15,7 +15,10 @@ def test_load_config_uses_defaults_when_file_is_missing(tmp_path):
     assert config.caps.pitcher_daily_u == 4.0
     assert config.caps.batter_daily_u == 4.0
     assert config.caps.pitcher_daily_mxn == 3000.0
-    assert config.caps.batter_daily_mxn == 1500.0
+    assert config.caps.batter_daily_mxn == 900.0
+    assert config.caps.max_daily_bets == 4
+    assert config.caps.max_pitcher_bets == 2
+    assert config.caps.max_batter_bets == 2
     assert config.caps.batter_beta_daily_pct == 0.25
     assert config.freshness.stale_max_minutes == 90
     assert config.freshness.coverage_drop_pct == 0.25
@@ -35,6 +38,9 @@ def test_load_config_overrides_nested_defaults(tmp_path):
                     "batter_daily_u": 4,
                     "pitcher_daily_mxn": 2500,
                     "batter_daily_mxn": 1200,
+                    "max_daily_bets": 5,
+                    "max_pitcher_bets": 3,
+                    "max_batter_bets": 2,
                     "game_u": 2.5,
                 },
                 "freshness": {"stale_max_minutes": 60},
@@ -55,6 +61,9 @@ def test_load_config_overrides_nested_defaults(tmp_path):
     assert config.caps.batter_daily_u == 4.0
     assert config.caps.pitcher_daily_mxn == 2500.0
     assert config.caps.batter_daily_mxn == 1200.0
+    assert config.caps.max_daily_bets == 5
+    assert config.caps.max_pitcher_bets == 3
+    assert config.caps.max_batter_bets == 2
     assert config.caps.game_u == 2.5
     assert config.caps.player_u == 3.0
     assert config.freshness.stale_max_minutes == 60

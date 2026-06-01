@@ -19,12 +19,15 @@
     "pitcher_daily_u": 4,
     "batter_daily_u": 4,
     "pitcher_daily_mxn": 3000,
-    "batter_daily_mxn": 1500,
+    "batter_daily_mxn": 900,
     "player_u": 3,
     "game_u": 4,
     "team_u": 4,
     "correlated_cluster_u": 3,
-    "batter_beta_daily_pct": 0.25
+    "batter_beta_daily_pct": 0.25,
+    "max_daily_bets": 4,
+    "max_pitcher_bets": 2,
+    "max_batter_bets": 2
   },
   "freshness": {
     "stale_max_minutes": 90,

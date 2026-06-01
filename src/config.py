@@ -29,12 +29,15 @@ class CapConfig:
     pitcher_daily_u: float = 4.0
     batter_daily_u: float = 4.0
     pitcher_daily_mxn: float = 3000.0
-    batter_daily_mxn: float = 1500.0
+    batter_daily_mxn: float = 900.0
     player_u: float = 3.0
     game_u: float = 4.0
     team_u: float = 4.0
     correlated_cluster_u: float = 3.0
     batter_beta_daily_pct: float = 0.25
+    max_daily_bets: int = 4
+    max_pitcher_bets: int = 2
+    max_batter_bets: int = 2
 
 
 @dataclass(frozen=True)
@@ -93,6 +96,9 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         team_u=_float(cap_raw.get("team_u"), default_caps.team_u),
         correlated_cluster_u=_float(cap_raw.get("correlated_cluster_u"), default_caps.correlated_cluster_u),
         batter_beta_daily_pct=_float(cap_raw.get("batter_beta_daily_pct"), default_caps.batter_beta_daily_pct),
+        max_daily_bets=_int(cap_raw.get("max_daily_bets"), default_caps.max_daily_bets),
+        max_pitcher_bets=_int(cap_raw.get("max_pitcher_bets"), default_caps.max_pitcher_bets),
+        max_batter_bets=_int(cap_raw.get("max_batter_bets"), default_caps.max_batter_bets),
     )
 
     default_freshness = FreshnessConfig()

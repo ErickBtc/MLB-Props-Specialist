@@ -45,6 +45,21 @@ def _watch_reviewable_frame(frame: pd.DataFrame) -> pd.DataFrame:
     return frame[_graded_mask(frame)].copy()
 
 
+def _filter_iso_week(frame: pd.DataFrame, week: str) -> pd.DataFrame:
+    if frame.empty or "date" not in frame:
+        return frame.copy()
+    try:
+        year_text, week_text = week.split("-W", 1)
+        iso_year = int(year_text)
+        iso_week = int(week_text)
+    except (ValueError, AttributeError):
+        return frame.copy()
+    dates = pd.to_datetime(frame["date"], errors="coerce")
+    calendar = dates.dt.isocalendar()
+    mask = ((calendar["year"] == iso_year) & (calendar["week"] == iso_week)).fillna(False)
+    return frame[mask].copy()
+
+
 def brier_score(frame: pd.DataFrame) -> float:
     graded = frame[frame["wlp"].isin(["W", "L"])].copy()
     if graded.empty:
@@ -229,6 +244,9 @@ def render_daily_review(date: str, frame: pd.DataFrame, watch_frame: pd.DataFram
 
 
 def render_weekly_review(week: str, frame: pd.DataFrame, watch_frame: pd.DataFrame | None = None) -> str:
+    frame = _filter_iso_week(frame, week)
+    if watch_frame is not None:
+        watch_frame = _filter_iso_week(watch_frame, week)
     frame = _reviewable_frame(frame)
     risked_mxn = _numeric_sum(frame, "stake_mxn")
     profit_mxn = _numeric_sum(frame, "profit_mxn")

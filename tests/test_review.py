@@ -163,6 +163,42 @@ def test_render_weekly_review_excludes_watch_rows_from_metrics():
     assert "- Batter core: 0-0-0 / $0.00 MXN" in review
 
 
+def test_render_weekly_review_filters_rows_to_requested_iso_week():
+    frame = pd.DataFrame(
+        {
+            "date": ["2026-05-24", "2026-05-25"],
+            "prop_type": ["pitcher_strikeouts", "batter_total_bases"],
+            "tier": ["LEAN PROP", "LEAN PROP"],
+            "status": ["BET", "BET"],
+            "model_prob": [0.6, 0.55],
+            "wlp": ["W", "L"],
+            "stake_mxn": [100.0, 300.0],
+            "profit_u": [1.2, -3.0],
+            "profit_mxn": [120.0, -300.0],
+            "source_coverage": ["bovada,mlb_stats", "bovada,mlb_stats"],
+        }
+    )
+    watch = pd.DataFrame(
+        {
+            "date": ["2026-05-24", "2026-05-25"],
+            "prop_type": ["batter_total_bases", "batter_total_bases"],
+            "tier": ["WATCH", "WATCH"],
+            "status": ["WATCH", "WATCH"],
+            "model_prob": [0.55, 0.56],
+            "wlp": ["W", "L"],
+            "source_coverage": ["bovada", "bovada"],
+        }
+    )
+
+    review = render_weekly_review("2026-W22", frame, watch)
+
+    assert "- Graded rows: 1" in review
+    assert "- Risked: $300.00 MXN" in review
+    assert "- Net Profit: -$300.00 MXN" in review
+    assert "- Batter core: 0-1-0 / -$300.00 MXN" in review
+    assert "- WATCH record: 0-1-0" in review
+
+
 def test_separate_watch_recalibration_does_not_affect_financial_reviews():
     bets = pd.DataFrame(
         {

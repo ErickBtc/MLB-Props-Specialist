@@ -69,7 +69,11 @@ WATCH recalibration observations: `watch_props_tracker.csv`
 - Every best bet must show its rationale: projection vs line, model probability, fair odds, EV, scores, source coverage and risk notes.
 - Track every bet in `props_tracker.csv`.
 - Store zero-stake `WATCH` observations only in `watch_props_tracker.csv`; they are calibration evidence, not betting P&L.
-- Respect bankroll, daily exposure, player exposure, game/team exposure, and correlation caps.
+- Respect bankroll, daily exposure, player exposure, game/team exposure, correlation caps and active bet count caps.
+- Active volume is temporarily capped at 4 BET per day, with max 2 pitcher and 2 batter.
+- Batter exposure is temporarily capped at $900 MXN per day.
+- Batter active BETs are limited to paired `batter_hits` and `batter_total_bases` with at least 100 PA and Savant coverage.
+- Batter runs, RBI and H+R+RBI stay WATCH-only; HR, stolen base and unvalidated single-sided markets stay OBSERVE-only.
 - Stale Bovada snapshots warn in the report; they do not block recommendations.
 - Batter props are core candidates with volatility and sample-size guardrails, and are separated from pitcher core performance in reviews.
 

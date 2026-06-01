@@ -146,6 +146,9 @@ def run(argv: list[str] | None = None) -> int:
             team_cap_u=config.caps.team_u,
             correlated_cluster_cap_u=config.caps.correlated_cluster_u,
             batter_beta_daily_pct=config.caps.batter_beta_daily_pct,
+            max_daily_bets=config.caps.max_daily_bets,
+            max_pitcher_bets=config.caps.max_pitcher_bets,
+            max_batter_bets=config.caps.max_batter_bets,
             tier_stakes_mxn=config.tier_stakes_mxn,
             batter_context=batter_context,
         )

@@ -64,6 +64,48 @@ def _best_bets_section(title: str, candidates: list[PropCandidate]) -> list[str]
     return lines
 
 
+def _risk_tag_counts(candidates: list[PropCandidate]) -> dict[str, int]:
+    tags = ["low_pa_sample_cap", "single_sided", "starter_sample_cap", "external_context_cap"]
+    counts: dict[str, int] = {}
+    for tag in tags:
+        count = sum(1 for candidate in candidates if tag in candidate.notes)
+        if count:
+            counts[tag] = count
+    return counts
+
+
+def _pre_bet_audit_section(candidates: list[PropCandidate]) -> list[str]:
+    best_bets = [candidate for candidate in candidates if candidate.status == "BET"]
+    pitcher_bets = [candidate for candidate in best_bets if _prop_family(candidate) == "pitcher"]
+    batter_bets = [candidate for candidate in best_bets if _prop_family(candidate) == "batter"]
+    lines = [
+        "## Pre-Bet Audit",
+        "",
+        f"- Active BET count: {len(best_bets)} total / {len(pitcher_bets)} pitcher / {len(batter_bets)} batter",
+        "",
+        "### Player/Game BET Counts",
+        "",
+    ]
+    player_game_counts: dict[tuple[str, str], int] = {}
+    for candidate in best_bets:
+        key = (candidate.game, candidate.player)
+        player_game_counts[key] = player_game_counts.get(key, 0) + 1
+    if player_game_counts:
+        for (game, player), count in sorted(player_game_counts.items()):
+            lines.append(f"- {game} / {player}: {count} BET")
+    else:
+        lines.append("- None")
+    lines.extend(["", "### Risk Tags", ""])
+    tag_counts = _risk_tag_counts(candidates)
+    if tag_counts:
+        lines.extend(f"- {tag}: {count}" for tag, count in tag_counts.items())
+    else:
+        lines.append("- None")
+    displaced = [candidate for candidate in candidates if candidate.status == "WATCH" and "cap reached" in candidate.notes]
+    lines.extend(["", "### Cap Displacements", "", f"- Displaced by caps: {len(displaced)}"])
+    return lines
+
+
 def render_daily_report(
     date: str,
     candidates: list[PropCandidate],
@@ -71,7 +113,7 @@ def render_daily_report(
     slate_games: int,
     warnings: list[str] | None = None,
     pitcher_daily_cap_mxn: float = 3000.0,
-    batter_daily_cap_mxn: float = 1500.0,
+    batter_daily_cap_mxn: float = 900.0,
 ) -> str:
     best_bets = [candidate for candidate in candidates if candidate.status == "BET"]
     pitcher_candidates = [candidate for candidate in candidates if _prop_family(candidate) == "pitcher"]
@@ -110,6 +152,8 @@ def render_daily_report(
         lines.extend(f"- {warning}" for warning in warnings)
     else:
         lines.append("- None")
+    lines.extend([""])
+    lines.extend(_pre_bet_audit_section(candidates))
     lines.extend(["", "## Props Ranking", ""])
     lines.extend(_ranking_section("Pitcher Props Ranking", pitcher_candidates))
     lines.extend([""])

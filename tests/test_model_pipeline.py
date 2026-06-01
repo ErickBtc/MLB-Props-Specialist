@@ -90,12 +90,12 @@ def test_build_prop_candidates_scores_pitcher_edges():
 
     assert len(candidates) == 2
     over = next(candidate for candidate in candidates if candidate.side == "over")
-    assert over.status == "BET"
-    assert over.tier in {"PRIME PROP", "STRONG PROP", "LEAN PROP"}
+    assert over.status == "WATCH"
+    assert over.tier == "WATCH"
     assert over.model_prob > 0.5
-    assert over.ev_pct > 4
+    assert over.ev_pct > 6
     assert over.fair_odds_american < over.odds_american
-    assert over.stake_mxn == {"PRIME PROP": 1000, "STRONG PROP": 500, "LEAN PROP": 300}[over.tier]
+    assert over.stake_mxn == 0
     assert over.source_coverage == "bovada,mlb_stats"
     assert "projection=" in over.notes
     assert "starter_sample_cap" in over.notes
@@ -155,8 +155,9 @@ def test_limited_starter_sample_caps_strikeout_over_below_prime():
     candidates = build_prop_candidates(props, schedule, pitcher_stats)
 
     over = next(candidate for candidate in candidates if candidate.side == "over")
-    assert over.tier == "LEAN PROP"
-    assert over.stake_u == 1.0
+    assert over.status == "WATCH"
+    assert over.tier == "WATCH"
+    assert over.stake_u == 0.0
     assert "starter_sample_cap" in over.notes
 
 
@@ -308,6 +309,67 @@ def test_pitcher_and_batter_daily_mxn_caps_are_applied_independently():
     assert "Batter daily stake cap reached" in batter_watch[0].notes
 
 
+def test_daily_and_family_bet_count_caps_are_applied():
+    candidates = [
+        _bet_candidate("Pitcher A", "pitcher_strikeouts", 90.0),
+        _bet_candidate("Pitcher B", "pitcher_walks", 89.0),
+        _bet_candidate("Pitcher C", "pitcher_outs", 88.0),
+        _bet_candidate("Batter A", "batter_total_bases", 87.0),
+        _bet_candidate("Batter B", "batter_hits", 86.0),
+        _bet_candidate("Batter C", "batter_total_bases", 85.0),
+    ]
+
+    capped = apply_candidate_caps(
+        candidates,
+        daily_cap_u=10.0,
+        pitcher_daily_cap_mxn=5000.0,
+        batter_daily_cap_mxn=5000.0,
+        player_cap_u=10.0,
+        game_cap_u=10.0,
+        team_cap_u=10.0,
+        correlated_cluster_cap_u=10.0,
+        max_daily_bets=5,
+        max_pitcher_bets=2,
+        max_batter_bets=2,
+    )
+
+    bets = [candidate for candidate in capped if candidate.status == "BET"]
+    watch = [candidate for candidate in capped if candidate.status == "WATCH"]
+    assert len(bets) == 4
+    assert len([candidate for candidate in bets if candidate.prop_type.startswith("pitcher_")]) == 2
+    assert len([candidate for candidate in bets if candidate.prop_type.startswith("batter_")]) == 2
+    assert any("Pitcher bet count cap reached" in candidate.notes for candidate in watch)
+    assert any("Batter bet count cap reached" in candidate.notes for candidate in watch)
+
+
+def test_batter_player_game_hard_cap_allows_only_one_bet():
+    candidates = [
+        _bet_candidate("Nelson Velazquez", "batter_total_bases", 90.0),
+        _bet_candidate("Nelson Velazquez", "batter_hits", 89.0),
+        _bet_candidate("Other Batter", "batter_total_bases", 88.0),
+    ]
+
+    capped = apply_candidate_caps(
+        candidates,
+        daily_cap_u=10.0,
+        pitcher_daily_cap_mxn=5000.0,
+        batter_daily_cap_mxn=5000.0,
+        player_cap_u=10.0,
+        game_cap_u=10.0,
+        team_cap_u=10.0,
+        correlated_cluster_cap_u=10.0,
+        max_daily_bets=10,
+        max_pitcher_bets=10,
+        max_batter_bets=10,
+    )
+
+    nelson_bets = [candidate for candidate in capped if candidate.player == "Nelson Velazquez" and candidate.status == "BET"]
+    nelson_watch = [candidate for candidate in capped if candidate.player == "Nelson Velazquez" and candidate.status == "WATCH"]
+    assert len(nelson_bets) == 1
+    assert len(nelson_watch) == 1
+    assert "Batter player-game cap reached" in nelson_watch[0].notes
+
+
 def test_batter_props_without_context_are_watch_and_never_prime():
     props = [
         {"date": "2026-05-20", "game": "TOR@NYY", "player": "Aaron Judge", "team": "NYY", "opponent": "TOR", "prop_type": "batter_total_bases", "side": "over", "line": 1.5, "odds_american": 110, "book": "bovada"},
@@ -403,7 +465,7 @@ def test_batter_total_bases_with_context_can_be_bet():
     assert over.tier == "LEAN PROP"
     assert "raw_model_prob=" in over.notes
     assert "adjusted_model_prob=" in over.notes
-    assert over.ev_pct > 4
+    assert over.ev_pct > 6
     assert over.source_coverage == "bovada,mlb_stats,baseball_savant"
     assert "projection=2.40 vs line=1.5" in over.notes
     assert "batter_prop_cap" in over.notes
@@ -441,7 +503,78 @@ def test_batter_hits_runs_rbis_is_watch_only_until_recalibrated():
     assert "batter_hrr_watch_only" in over.notes
 
 
-def test_one_sided_batter_hits_can_be_bet_but_not_prime():
+def test_batter_runs_and_rbis_are_watch_only_until_lineup_context_exists():
+    props = [
+        {"date": "2026-05-20", "game": "TOR@NYY", "player": "Aaron Judge", "team": "NYY", "opponent": "TOR", "prop_type": "batter_rbis", "side": "over", "line": 0.5, "odds_american": 180, "book": "bovada"},
+        {"date": "2026-05-20", "game": "TOR@NYY", "player": "Aaron Judge", "team": "NYY", "opponent": "TOR", "prop_type": "batter_rbis", "side": "under", "line": 0.5, "odds_american": -230, "book": "bovada"},
+        {"date": "2026-05-20", "game": "TOR@NYY", "player": "Aaron Judge", "team": "NYY", "opponent": "TOR", "prop_type": "batter_runs", "side": "over", "line": 0.5, "odds_american": 160, "book": "bovada"},
+        {"date": "2026-05-20", "game": "TOR@NYY", "player": "Aaron Judge", "team": "NYY", "opponent": "TOR", "prop_type": "batter_runs", "side": "under", "line": 0.5, "odds_american": -210, "book": "bovada"},
+    ]
+    batter_context = {
+        ("NYY", "aaron judge"): {
+            "player_id": 592450,
+            "active_roster": True,
+            "games_played": 50,
+            "plate_appearances": 220,
+            "hits": 60,
+            "total_bases": 120,
+            "home_runs": 18,
+            "rbi": 70,
+            "runs": 72,
+            "stolen_bases": 4,
+            "est_woba": 0.43,
+            "est_slg": 0.68,
+            "brl_percent": 18.4,
+            "ev95percent": 56.0,
+        }
+    }
+
+    candidates = build_prop_candidates(props, [], {}, batter_context=batter_context)
+
+    overs = [candidate for candidate in candidates if candidate.side == "over"]
+    assert overs
+    assert all(candidate.status == "WATCH" for candidate in overs)
+    assert all("batter_context_market_watch_only" in candidate.notes for candidate in overs)
+
+
+def test_2026_05_31_nelson_velazquez_cluster_moves_out_of_bet():
+    props = [
+        {"date": "2026-05-31", "game": "CHC@STL", "player": "Nelson Velazquez", "team": "STL", "opponent": "CHC", "prop_type": "batter_runs", "side": "over", "line": 0.5, "odds_american": 115, "book": "bovada"},
+        {"date": "2026-05-31", "game": "CHC@STL", "player": "Nelson Velazquez", "team": "STL", "opponent": "CHC", "prop_type": "batter_rbis", "side": "over", "line": 0.5, "odds_american": 155, "book": "bovada"},
+        {"date": "2026-05-31", "game": "CHC@STL", "player": "Nelson Velazquez", "team": "STL", "opponent": "CHC", "prop_type": "batter_rbis", "side": "over", "line": 1.5, "odds_american": 500, "book": "bovada"},
+        {"date": "2026-05-31", "game": "CHC@STL", "player": "Nelson Velazquez", "team": "STL", "opponent": "CHC", "prop_type": "batter_hits_runs_rbis", "side": "over", "line": 1.5, "odds_american": 110, "book": "bovada"},
+        {"date": "2026-05-31", "game": "CHC@STL", "player": "Nelson Velazquez", "team": "STL", "opponent": "CHC", "prop_type": "batter_hits_runs_rbis", "side": "under", "line": 1.5, "odds_american": -140, "book": "bovada"},
+    ]
+    batter_context = {
+        ("STL", "nelson velazquez"): {
+            "player_id": 676369,
+            "active_roster": True,
+            "games_played": 24,
+            "plate_appearances": 80,
+            "hits": 40,
+            "total_bases": 80,
+            "home_runs": 10,
+            "rbi": 60,
+            "runs": 40,
+            "stolen_bases": 0,
+        }
+    }
+
+    candidates = build_prop_candidates(props, [], {}, batter_context=batter_context)
+
+    nelson = [candidate for candidate in candidates if candidate.player == "Nelson Velazquez"]
+    assert nelson
+    assert all(candidate.status != "BET" for candidate in nelson)
+    assert all(candidate.stake_mxn == 0.0 for candidate in nelson)
+    assert any(candidate.status == "WATCH" and "batter_hrr_watch_only" in candidate.notes for candidate in nelson)
+    assert all(
+        "single_sided_observe_only" in candidate.notes
+        for candidate in nelson
+        if candidate.prop_type in {"batter_runs", "batter_rbis"}
+    )
+
+
+def test_one_sided_batter_hits_are_observe_not_watch_or_bet():
     props = [
         {"date": "2026-05-20", "game": "TOR@NYY", "player": "Aaron Judge", "team": "NYY", "opponent": "TOR", "prop_type": "batter_hits", "side": "over", "line": 0.5, "odds_american": 105, "book": "bovada"},
     ]
@@ -467,12 +600,12 @@ def test_one_sided_batter_hits_can_be_bet_but_not_prime():
     candidates = build_prop_candidates(props, [], {}, batter_context=batter_context)
 
     candidate = candidates[0]
-    assert candidate.status == "BET"
-    assert candidate.tier != "PRIME PROP"
-    assert "single_sided_cap" in candidate.notes
+    assert candidate.status == "OBSERVE"
+    assert candidate.tier == "OBSERVE"
+    assert "single_sided_observe_only" in candidate.notes
 
 
-def test_high_variance_batter_markets_are_limited_to_lean():
+def test_high_variance_batter_markets_are_observe_only():
     props = [
         {"date": "2026-05-20", "game": "TOR@NYY", "player": "Aaron Judge", "team": "NYY", "opponent": "TOR", "prop_type": "batter_home_runs", "side": "over", "line": 0.5, "odds_american": 280, "book": "bovada"},
     ]
@@ -498,10 +631,10 @@ def test_high_variance_batter_markets_are_limited_to_lean():
     candidates = build_prop_candidates(props, [], {}, batter_context=batter_context)
 
     candidate = candidates[0]
-    assert candidate.status == "BET"
-    assert candidate.tier == "LEAN PROP"
-    assert candidate.stake_u == 1.0
-    assert "high_variance_cap" in candidate.notes
+    assert candidate.status == "OBSERVE"
+    assert candidate.tier == "OBSERVE"
+    assert candidate.stake_u == 0.0
+    assert "batter_high_variance_observe_only" in candidate.notes
 
 
 def test_one_sided_batter_with_zero_projection_does_not_crash():
@@ -527,7 +660,7 @@ def test_one_sided_batter_with_zero_projection_does_not_crash():
 
     candidate = candidates[0]
     assert candidate.model_prob > 0.0
-    assert candidate.status in {"NO BET", "WATCH"}
+    assert candidate.status in {"NO BET", "OBSERVE"}
 
 
 def test_batter_with_missing_context_stays_watch():
@@ -566,7 +699,7 @@ def test_candidate_notes_preserve_raw_and_adjusted_probability_for_staking():
     assert over.model_prob < 0.60
 
 
-def test_low_sample_batter_is_capped_to_lean():
+def test_low_sample_batter_is_watch_only():
     props = [
         {"date": "2026-05-20", "game": "TOR@NYY", "player": "Hot Rookie", "team": "NYY", "opponent": "TOR", "prop_type": "batter_total_bases", "side": "over", "line": 1.5, "odds_american": 180, "book": "bovada"},
         {"date": "2026-05-20", "game": "TOR@NYY", "player": "Hot Rookie", "team": "NYY", "opponent": "TOR", "prop_type": "batter_total_bases", "side": "under", "line": 1.5, "odds_american": -230, "book": "bovada"},
@@ -593,8 +726,8 @@ def test_low_sample_batter_is_capped_to_lean():
     candidates = build_prop_candidates(props, [], {}, batter_context=batter_context)
 
     over = next(candidate for candidate in candidates if candidate.side == "over")
-    assert over.status == "BET"
-    assert over.tier == "LEAN PROP"
+    assert over.status == "WATCH"
+    assert over.tier == "WATCH"
     assert "low_pa_sample_cap" in over.notes
 
 
@@ -663,8 +796,8 @@ def test_run_fetch_scores_props_with_fetched_sources(monkeypatch, tmp_path):
         lambda schedule, cache, season: (
             {
                 669387: {
-                    "gamesStarted": 7,
-                    "inningsPitched": "45.0",
+                    "gamesStarted": 10,
+                    "inningsPitched": "63.0",
                     "strikeoutsPer9Inn": "8.60",
                     "walksPer9Inn": "3.20",
                     "hitsPer9Inn": "9.80",
@@ -736,8 +869,8 @@ def test_run_fetch_appends_tracker_and_writes_snapshots(monkeypatch, tmp_path):
         lambda schedule, cache, season: (
             {
                 669387: {
-                    "gamesStarted": 7,
-                    "inningsPitched": "45.0",
+                    "gamesStarted": 10,
+                    "inningsPitched": "63.0",
                     "strikeoutsPer9Inn": "8.60",
                     "walksPer9Inn": "3.20",
                     "hitsPer9Inn": "9.80",

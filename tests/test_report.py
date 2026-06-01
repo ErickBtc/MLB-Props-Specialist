@@ -86,7 +86,7 @@ def test_render_daily_report_splits_pitcher_and_batter_best_bets_and_rankings():
     assert "- Pitcher best bets: 1" in report
     assert "- Batter best bets: 1" in report
     assert "- Pitcher exposure: $500 MXN / $3,000 MXN" in report
-    assert "- Batter exposure: $500 MXN / $1,500 MXN" in report
+    assert "- Batter exposure: $500 MXN / $900 MXN" in report
     assert "## Pitcher Props Ranking" in report
     assert "## Batter Props Ranking" in report
     assert "### Pitcher Props Best Bets" in report
@@ -153,3 +153,34 @@ def test_render_daily_report_separates_observe_rows_from_watchlist():
     assert "- Watch Pitcher pitcher_hits_allowed" in report
     assert "## Observations" in report
     assert "- Unknown Batter batter_hits: missing batter context; observe_reason=missing_context" in report
+
+
+def test_render_daily_report_includes_pre_bet_audit():
+    bet = _candidate("Home Batter", "batter_total_bases")
+    same_player_watch = PropCandidate(
+        **{
+            **bet.__dict__,
+            "prop_type": "batter_hits",
+            "status": "WATCH",
+            "tier": "WATCH",
+            "stake_u": 0.0,
+            "stake_mxn": 0.0,
+            "notes": "Tier thresholds passed; low_pa_sample_cap; Batter player-game cap reached; watch_reason=cap",
+        }
+    )
+    pitcher_watch = _candidate("Away Pitcher", "pitcher_strikeouts", status="WATCH")
+    pitcher_watch = PropCandidate(
+        **{
+            **pitcher_watch.__dict__,
+            "notes": "Tier thresholds passed; starter_sample_cap; watch_reason=manual_watch",
+        }
+    )
+
+    report = render_daily_report("2026-05-20", [bet, same_player_watch, pitcher_watch], [], slate_games=1)
+
+    assert "## Pre-Bet Audit" in report
+    assert "- Active BET count: 1 total / 0 pitcher / 1 batter" in report
+    assert "- NYY@BOS / Home Batter: 1 BET" in report
+    assert "- low_pa_sample_cap: 1" in report
+    assert "- starter_sample_cap: 1" in report
+    assert "- Displaced by caps: 1" in report

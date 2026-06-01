@@ -80,9 +80,9 @@ def classify_tier(ev_pct: float, quant_score: float, market_external_score: floa
         return ScoreResult(quant_score, market_external_score, total_score, "PRIME PROP", 3.0, "BET", "Tier thresholds passed", prop_type, player)
     if ev_pct >= 6 and total_score >= 72 and quant_score >= 58:
         return ScoreResult(quant_score, market_external_score, total_score, "STRONG PROP", 2.0, "BET", "Tier thresholds passed", prop_type, player)
-    if ev_pct >= 4 and total_score >= 60 and quant_score >= 52:
+    if ev_pct >= 6 and total_score >= 60 and quant_score >= 52:
         return ScoreResult(quant_score, market_external_score, total_score, "LEAN PROP", 1.0, "BET", "Tier thresholds passed", prop_type, player)
-    if ev_pct >= 4 and total_score >= 60 and quant_score < 52:
+    if ev_pct >= 6 and total_score >= 60 and quant_score < 52:
         return ScoreResult(quant_score, market_external_score, total_score, "NO BET", 0.0, "NO BET", "Quant Score below tier floor", prop_type, player)
     if ev_pct >= 3:
         return ScoreResult(quant_score, market_external_score, total_score, "WATCH", 0.0, "WATCH", "Good thesis below bet threshold", prop_type, player)

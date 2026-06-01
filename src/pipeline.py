@@ -30,6 +30,8 @@ BATTER_PROP_TYPES = {
 }
 
 HIGH_VARIANCE_BATTER_PROPS = {"batter_home_runs", "batter_stolen_bases"}
+BETTABLE_BATTER_PROPS = {"batter_hits", "batter_total_bases"}
+WATCH_ONLY_BATTER_PROPS = {"batter_runs", "batter_rbis", "batter_hits_runs_rbis"}
 LOW_PA_SAMPLE = 100.0
 
 
@@ -342,6 +344,16 @@ def _force_watch(score: ScoreResult, reason_tag: str) -> ScoreResult:
     return replace(score, tier="WATCH", stake_u=0.0, status="WATCH", reason=reason)
 
 
+def _force_observe(score: ScoreResult, reason_tag: str) -> ScoreResult:
+    reason = score.reason if reason_tag in score.reason else f"{score.reason}; {reason_tag}"
+    return replace(score, tier="OBSERVE", stake_u=0.0, status="OBSERVE", reason=reason)
+
+
+def _tag_score(score: ScoreResult, reason_tag: str) -> ScoreResult:
+    reason = score.reason if reason_tag in score.reason else f"{score.reason}; {reason_tag}"
+    return replace(score, reason=reason)
+
+
 def _append_note(notes: str, tag: str) -> str:
     if tag in notes:
         return notes
@@ -357,6 +369,10 @@ def _watch_reason_for_score(score: ScoreResult) -> str | None:
 
 
 def _watch_reason_for_cap(cap_reason: str) -> str:
+    if "bet count" in cap_reason:
+        return "watch_reason=bet_count_cap"
+    if "player-game" in cap_reason:
+        return "watch_reason=batter_player_game_cap"
     if "Correlated cluster" in cap_reason:
         return "watch_reason=correlation_cap"
     if "daily" in cap_reason.lower():
@@ -374,8 +390,10 @@ def _calibrate_score(score: ScoreResult, prop_type: str, side: str, stats: dict[
     if prop_type == "pitcher_strikeouts" and side == "over":
         games_started = _float_stat(stats, "gamesStarted", _float_stat(stats, "gamesPlayed", 0.0))
         if games_started < 8.0:
-            score = _downgrade_to_lean(score, "starter_sample_cap")
-        score = _downgrade_to_lean(score, "strikeout_over_cap")
+            score = _force_watch(score, "starter_sample_cap")
+            score = _tag_score(score, "strikeout_over_cap")
+        else:
+            score = _downgrade_to_lean(score, "strikeout_over_cap")
     if prop_type == "pitcher_hits_allowed" and side == "under" and signed_edge < 0.75:
         score = _downgrade_to_lean(score, "hits_under_gap_cap")
     score = _cap_prime(score, "external_context_cap")
@@ -383,19 +401,25 @@ def _calibrate_score(score: ScoreResult, prop_type: str, side: str, stats: dict[
 
 
 def _calibrate_batter_score(score: ScoreResult, prop_type: str, context: dict[str, Any], *, paired_market: bool) -> ScoreResult:
-    if score.status != "BET":
+    if score.status == "NO BET":
         return score
     plate_appearances = _float_stat(context, "plate_appearances")
-    if plate_appearances < LOW_PA_SAMPLE:
-        score = _downgrade_to_lean(score, "low_pa_sample_cap")
     if prop_type in HIGH_VARIANCE_BATTER_PROPS:
-        score = _downgrade_to_lean(score, "high_variance_cap")
-    if prop_type == "batter_hits_runs_rbis":
-        score = _force_watch(score, "batter_hrr_watch_only")
-    elif prop_type.startswith("batter_"):
-        score = _downgrade_to_lean(score, "batter_prop_cap")
+        return _force_observe(score, "batter_high_variance_observe_only")
     if not paired_market:
-        score = _cap_prime(score, "single_sided_cap")
+        return _force_observe(score, "single_sided_observe_only")
+    if prop_type in WATCH_ONLY_BATTER_PROPS:
+        if prop_type == "batter_hits_runs_rbis":
+            return _force_watch(score, "batter_hrr_watch_only")
+        return _force_watch(score, "batter_context_market_watch_only")
+    if plate_appearances < LOW_PA_SAMPLE:
+        return _force_watch(score, "low_pa_sample_cap")
+    if prop_type not in BETTABLE_BATTER_PROPS:
+        return _force_watch(score, "batter_market_watch_only")
+    if "baseball_savant" not in _batter_source_coverage(context):
+        return _force_watch(score, "missing_savant_batter_context")
+    if prop_type.startswith("batter_"):
+        score = _downgrade_to_lean(score, "batter_prop_cap")
     return score
 
 
@@ -604,6 +628,9 @@ def apply_candidate_caps(
     batter_daily_cap_u: float | None = None,
     pitcher_daily_cap_mxn: float | None = None,
     batter_daily_cap_mxn: float | None = None,
+    max_daily_bets: int = 4,
+    max_pitcher_bets: int = 2,
+    max_batter_bets: int = 2,
 ) -> list[PropCandidate]:
     ordered = sorted(candidates, key=lambda item: (item.status == "BET", item.stake_mxn, item.total_score), reverse=True)
     split_caps_enabled = (
@@ -617,6 +644,9 @@ def apply_candidate_caps(
     used_by_game: dict[tuple[str, str], float] = {}
     used_by_team: dict[tuple[str, str], float] = {}
     used_by_cluster: dict[tuple[str, str], float] = {}
+    used_bet_count = 0
+    used_bet_count_by_family: dict[str, int] = {}
+    used_batter_player_game: dict[tuple[str, str], int] = {}
     capped: list[PropCandidate] = []
     for candidate in ordered:
         if candidate.status != "BET" or candidate.stake_u <= 0:
@@ -634,6 +664,9 @@ def apply_candidate_caps(
         game_used = used_by_game.get(game_key, 0.0)
         team_used = used_by_team.get(team_key, 0.0)
         cluster_used = used_by_cluster.get(cluster_key, 0.0)
+        family_bet_count = used_bet_count_by_family.get(family, 0)
+        batter_player_game_key = (candidate.game, candidate.player)
+        batter_player_game_used = used_batter_player_game.get(batter_player_game_key, 0)
         if split_caps_enabled and family == "pitcher":
             daily_cap = float(pitcher_daily_cap_mxn if pitcher_daily_cap_mxn is not None else pitcher_daily_cap_u or 0.0)
             daily_stake = candidate.stake_mxn if pitcher_daily_cap_mxn is not None else candidate.stake_u
@@ -644,7 +677,9 @@ def apply_candidate_caps(
             daily_cap = daily_cap_u
             daily_stake = candidate.stake_u
         cap_reason = ""
-        if cluster_used + candidate.stake_u > correlated_cluster_cap_u:
+        if family == "batter" and batter_player_game_used >= 1:
+            cap_reason = "Batter player-game cap reached"
+        elif cluster_used + candidate.stake_u > correlated_cluster_cap_u:
             cap_reason = "Correlated cluster cap reached"
         elif split_caps_enabled and family == "unknown":
             cap_reason = "Unknown prop family cap classification"
@@ -660,6 +695,12 @@ def apply_candidate_caps(
             cap_reason = "Game stake cap reached"
         elif team_used + candidate.stake_u > team_cap_u:
             cap_reason = "Team stake cap reached"
+        elif used_bet_count >= max_daily_bets:
+            cap_reason = "Daily bet count cap reached"
+        elif family == "pitcher" and family_bet_count >= max_pitcher_bets:
+            cap_reason = "Pitcher bet count cap reached"
+        elif family == "batter" and family_bet_count >= max_batter_bets:
+            cap_reason = "Batter bet count cap reached"
         if cap_reason:
             notes = _append_note(candidate.notes, cap_reason)
             notes = _append_note(notes, _watch_reason_for_cap(cap_reason))
@@ -670,6 +711,10 @@ def apply_candidate_caps(
         used_by_game[game_key] = game_used + candidate.stake_u
         used_by_team[team_key] = team_used + candidate.stake_u
         used_by_cluster[cluster_key] = cluster_used + candidate.stake_u
+        used_bet_count += 1
+        used_bet_count_by_family[family] = family_bet_count + 1
+        if family == "batter":
+            used_batter_player_game[batter_player_game_key] = batter_player_game_used + 1
         capped.append(candidate)
     return capped
 
@@ -744,7 +789,7 @@ def build_prop_candidates(
     pitcher_daily_cap_u: float | None = 4.0,
     batter_daily_cap_u: float | None = 4.0,
     pitcher_daily_cap_mxn: float | None = 3000.0,
-    batter_daily_cap_mxn: float | None = 1500.0,
+    batter_daily_cap_mxn: float | None = 900.0,
     player_cap_u: float = 3.0,
     tier_stakes_u: dict[str, float] | None = None,
     game_cap_u: float = 4.0,
@@ -753,6 +798,9 @@ def build_prop_candidates(
     batter_beta_daily_pct: float = 0.25,
     tier_stakes_mxn: dict[str, float] | None = None,
     batter_context: dict[tuple[str, str], dict[str, Any]] | None = None,
+    max_daily_bets: int = 4,
+    max_pitcher_bets: int = 2,
+    max_batter_bets: int = 2,
 ) -> list[PropCandidate]:
     pitcher_ids = _pitcher_index(schedule)
     candidates: list[PropCandidate] = _batter_candidates(props, batter_context or {}, bankroll_unit_mxn, tier_stakes_u, tier_stakes_mxn)
@@ -839,4 +887,7 @@ def build_prop_candidates(
         batter_daily_cap_u=batter_daily_cap_u,
         pitcher_daily_cap_mxn=pitcher_daily_cap_mxn,
         batter_daily_cap_mxn=batter_daily_cap_mxn,
+        max_daily_bets=max_daily_bets,
+        max_pitcher_bets=max_pitcher_bets,
+        max_batter_bets=max_batter_bets,
     )

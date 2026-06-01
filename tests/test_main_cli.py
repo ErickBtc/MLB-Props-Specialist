@@ -121,4 +121,7 @@ def test_run_fetch_wires_split_pool_caps(monkeypatch, tmp_path):
     assert captured_kwargs["pitcher_daily_cap_u"] == 4.0
     assert captured_kwargs["batter_daily_cap_u"] == 4.0
     assert captured_kwargs["pitcher_daily_cap_mxn"] == 3000.0
-    assert captured_kwargs["batter_daily_cap_mxn"] == 1500.0
+    assert captured_kwargs["batter_daily_cap_mxn"] == 900.0
+    assert captured_kwargs["max_daily_bets"] == 4
+    assert captured_kwargs["max_pitcher_bets"] == 2
+    assert captured_kwargs["max_batter_bets"] == 2
