@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "world-cup-sot-survivor"
+version = "0.1.0"
+description = "Daily player shots-on-target survivor optimizer for FIFA World Cup 2026."
+requires-python = ">=3.12"
+dependencies = [
+  "PyYAML>=6.0",
+  "requests>=2.32",
+  "pypdf>=5.0",
+]
+
+[project.optional-dependencies]
+data = [
+  "numpy>=1.26",
+  "pandas>=2.2",
+  "soccerdata>=1.8",
+  "statsbombpy>=1.14",
+]
+dev = [
+  "pytest>=8.2",
+  "ruff>=0.6",
+]
+
+[project.scripts]
+sot-survivor = "sot_survivor.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/test_sources.py" = ["E501"]
