@@ -32,6 +32,206 @@ BATTER_PROP_TYPES = {
 HIGH_VARIANCE_BATTER_PROPS = {"batter_home_runs", "batter_stolen_bases"}
 LOW_PA_SAMPLE = 100.0
 
+# League baselines used to center the opponent matchup multipliers. A
+# league-average opponent yields a multiplier of ~1.0; the adjustment is
+# bounded so it sharpens projections without becoming an overconfidence lever.
+LEAGUE_BA = 0.245
+LEAGUE_SLG = 0.400
+LEAGUE_OPS = 0.715
+LEAGUE_K_PCT = 0.220
+LEAGUE_BB_PCT = 0.085
+LEAGUE_HR_PER_AB = 0.033
+
+MATCHUP_MULT_MIN = 0.85
+MATCHUP_MULT_MAX = 1.15
+MIN_SPLIT_PA_BATTER = 30.0
+MIN_BF_PITCHER = 40.0
+LINEUP_CORE_SIZE = 9
+MIN_LINEUP_PROFILE_PA = 60.0
+
+# Map the batter prop to the split count used as its per-PA base rate when a
+# handedness split with enough sample exists. Props absent here (runs, stolen
+# bases, hits+runs+rbis) fall back to the season rate because the MLB hitting
+# split payload omits runs and stolen bases.
+BATTER_SPLIT_RATE_FIELD = {
+    "batter_hits": "hits",
+    "batter_total_bases": "total_bases",
+    "batter_home_runs": "home_runs",
+    "batter_rbis": "rbi",
+}
+
+
+def _clamp(value: float, low: float, high: float) -> float:
+    return min(max(value, low), high)
+
+
+def _effective_bat_side(bat_side: str, pitch_hand: str) -> str:
+    side = str(bat_side).upper()
+    if side in ("L", "R"):
+        return side
+    if side == "S" and str(pitch_hand).upper() in ("L", "R"):
+        return "R" if str(pitch_hand).upper() == "L" else "L"
+    return ""
+
+
+def _batter_split_rate(prop_type: str, context: dict[str, Any], season_rate: float, pitch_hand: str) -> float:
+    field = BATTER_SPLIT_RATE_FIELD.get(prop_type)
+    hand = str(pitch_hand).upper()
+    if not field or hand not in ("L", "R"):
+        return season_rate
+    split = context.get(f"split_v{hand.lower()}")
+    if not isinstance(split, dict):
+        return season_rate
+    split_pa = _float_stat(split, "pa")
+    if split_pa < MIN_SPLIT_PA_BATTER:
+        return season_rate
+    return _float_stat(split, field) / split_pa
+
+
+def _batter_matchup_multiplier(prop_type: str, opp_pitcher: dict[str, Any] | None, bat_side_eff: str) -> float:
+    if not opp_pitcher or bat_side_eff not in ("L", "R"):
+        return 1.0
+    split = opp_pitcher.get(f"split_v{bat_side_eff.lower()}")
+    if not isinstance(split, dict) or _float_stat(split, "bf") < MIN_BF_PITCHER:
+        return 1.0
+    if prop_type == "batter_hits":
+        ratio = _float_stat(split, "avg") / LEAGUE_BA
+    elif prop_type == "batter_total_bases":
+        ratio = _float_stat(split, "slg") / LEAGUE_SLG
+    elif prop_type == "batter_home_runs":
+        at_bats = _float_stat(split, "ab")
+        hr_per_ab = (_float_stat(split, "hr") / at_bats) if at_bats else LEAGUE_HR_PER_AB
+        ratio = hr_per_ab / LEAGUE_HR_PER_AB
+    elif prop_type in ("batter_rbis", "batter_runs", "batter_hits_runs_rbis"):
+        ratio = _float_stat(split, "ops") / LEAGUE_OPS
+    else:
+        return 1.0
+    if ratio <= 0:
+        return 1.0
+    return _clamp(ratio, MATCHUP_MULT_MIN, MATCHUP_MULT_MAX)
+
+
+def _pitcher_matchup_multiplier(prop_type: str, opp_team_splits: dict[str, Any] | None, pitch_hand: str) -> float:
+    hand = str(pitch_hand).upper()
+    if not opp_team_splits or hand not in ("L", "R"):
+        return 1.0
+    split = opp_team_splits.get(f"v{hand.lower()}")
+    if not isinstance(split, dict):
+        return 1.0
+    if prop_type == "pitcher_strikeouts":
+        ratio = _float_stat(split, "k_pct") / LEAGUE_K_PCT
+    elif prop_type == "pitcher_hits_allowed":
+        ratio = _float_stat(split, "avg") / LEAGUE_BA
+    elif prop_type == "pitcher_walks":
+        ratio = _float_stat(split, "bb_pct") / LEAGUE_BB_PCT
+    elif prop_type == "pitcher_earned_runs":
+        ratio = _float_stat(split, "ops") / LEAGUE_OPS
+    elif prop_type == "pitcher_outs":
+        ops_ratio = _float_stat(split, "ops") / LEAGUE_OPS
+        ratio = (2.0 - ops_ratio) if ops_ratio > 0 else 1.0
+    else:
+        return 1.0
+    if ratio <= 0:
+        return 1.0
+    return _clamp(ratio, MATCHUP_MULT_MIN, MATCHUP_MULT_MAX)
+
+
+def _lineup_sort_pa(context: dict[str, Any]) -> float:
+    split_pa = max(
+        _float_stat(context.get("split_vl", {}) if isinstance(context.get("split_vl"), dict) else {}, "pa"),
+        _float_stat(context.get("split_vr", {}) if isinstance(context.get("split_vr"), dict) else {}, "pa"),
+    )
+    return max(_float_stat(context, "plate_appearances"), split_pa)
+
+
+def _lineup_row_for_hand(context: dict[str, Any], pitch_hand: str) -> dict[str, Any]:
+    hand = str(pitch_hand).upper()
+    if hand in ("L", "R"):
+        split = context.get(f"split_v{hand.lower()}")
+        if isinstance(split, dict) and _float_stat(split, "pa") >= MIN_SPLIT_PA_BATTER:
+            return split
+    return {
+        "pa": _float_stat(context, "plate_appearances"),
+        "at_bats": _float_stat(context, "at_bats"),
+        "hits": _float_stat(context, "hits"),
+        "total_bases": _float_stat(context, "total_bases"),
+        "strikeouts": _float_stat(context, "strikeouts"),
+        "walks": _float_stat(context, "walks"),
+        "avg": _float_stat(context, "avg"),
+        "obp": _float_stat(context, "obp"),
+        "slg": _float_stat(context, "slugging", _float_stat(context, "slg")),
+        "ops": _float_stat(context, "ops"),
+    }
+
+
+def _weighted_by_pa(rows: list[dict[str, Any]], key: str) -> float:
+    numerator = 0.0
+    denominator = 0.0
+    for row in rows:
+        value = _float_stat(row, key)
+        pa = _float_stat(row, "pa")
+        if value <= 0 or pa <= 0:
+            continue
+        numerator += value * pa
+        denominator += pa
+    return numerator / denominator if denominator else 0.0
+
+
+def _aggregate_lineup_rows(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    total_pa = sum(_float_stat(row, "pa") for row in rows)
+    if total_pa < MIN_LINEUP_PROFILE_PA:
+        return None
+    total_ab = sum(_float_stat(row, "at_bats", _float_stat(row, "ab")) for row in rows)
+    total_hits = sum(_float_stat(row, "hits") for row in rows)
+    total_bases = sum(_float_stat(row, "total_bases") for row in rows)
+    total_strikeouts = sum(_float_stat(row, "strikeouts") for row in rows)
+    total_walks = sum(_float_stat(row, "walks") for row in rows)
+    avg = (total_hits / total_ab) if total_ab else _weighted_by_pa(rows, "avg")
+    slg = (total_bases / total_ab) if total_ab else _weighted_by_pa(rows, "slg")
+    ops = _weighted_by_pa(rows, "ops")
+    if not ops:
+        obp = _weighted_by_pa(rows, "obp")
+        ops = (obp + slg) if obp or slg else 0.0
+    return {
+        "pa": total_pa,
+        "k_pct": (total_strikeouts / total_pa) if total_strikeouts else 0.0,
+        "bb_pct": (total_walks / total_pa) if total_walks else 0.0,
+        "avg": avg,
+        "slg": slg,
+        "ops": ops,
+    }
+
+
+def _active_lineup_hitting_splits(
+    batter_context: dict[tuple[str, str], dict[str, Any]],
+) -> dict[str, dict[str, dict[str, Any]]]:
+    by_team: dict[str, list[dict[str, Any]]] = {}
+    for (team, _player), context in batter_context.items():
+        if context.get("active_roster", True) is False:
+            continue
+        by_team.setdefault(str(team), []).append(context)
+
+    profiles: dict[str, dict[str, dict[str, Any]]] = {}
+    for team, contexts in by_team.items():
+        core = sorted(contexts, key=_lineup_sort_pa, reverse=True)[:LINEUP_CORE_SIZE]
+        team_profile: dict[str, dict[str, Any]] = {}
+        for hand in ("L", "R"):
+            rows = [_lineup_row_for_hand(context, hand) for context in core]
+            rows = [row for row in rows if _float_stat(row, "pa") > 0]
+            aggregate = _aggregate_lineup_rows(rows)
+            if aggregate:
+                team_profile[f"v{hand.lower()}"] = aggregate
+        if team_profile:
+            profiles[team] = team_profile
+    return profiles
+
+
+def _matchup_note(multiplier: float, label: str) -> str:
+    if multiplier == 1.0:
+        return ""
+    return f"{label} x{multiplier:.2f}"
+
+
 def _is_batter_prop(prop_type: str) -> bool:
     return prop_type.startswith("batter_")
 
@@ -81,6 +281,20 @@ def _pitcher_index(schedule: list[dict[str, Any]]) -> dict[tuple[str, str], int]
     return index
 
 
+def _team_starter_index(schedule: list[dict[str, Any]]) -> dict[tuple[str, str], int]:
+    """Map (game, team) to that team's probable starter id, for resolving the
+    opposing pitcher a batter faces."""
+    index: dict[tuple[str, str], int] = {}
+    for game in schedule:
+        game_id = str(game.get("game", ""))
+        for side in ("away", "home"):
+            team = str(game.get(f"{side}_team", ""))
+            pitcher_id = game.get(f"{side}_pitcher_id")
+            if team and pitcher_id:
+                index[(game_id, team)] = int(pitcher_id)
+    return index
+
+
 def _paired_pitcher_props(props: list[dict[str, Any]]) -> list[dict[str, dict[str, Any]]]:
     paired: dict[tuple[str, str, str, float], dict[str, dict[str, Any]]] = {}
     for prop in props:
@@ -121,23 +335,31 @@ def _single_sided_batter_props(props: list[dict[str, Any]]) -> list[dict[str, An
     return singles
 
 
-def _project_pitcher_prop(prop_type: str, line: float, stats: dict[str, Any]) -> float | None:
+def _project_pitcher_prop(
+    prop_type: str,
+    line: float,
+    stats: dict[str, Any],
+    opp_team_splits: dict[str, Any] | None = None,
+    pitch_hand: str = "",
+) -> float | None:
     games_started = max(_float_stat(stats, "gamesStarted", _float_stat(stats, "gamesPlayed", 0.0)), 1.0)
     innings = _parse_innings(stats.get("inningsPitched"))
     if innings <= 0:
         return None
     projected_ip = min(max(innings / games_started, 3.5), 7.0)
     if prop_type == "pitcher_outs":
-        return projected_ip * 3.0
-    if prop_type == "pitcher_strikeouts":
-        return _float_stat(stats, "strikeoutsPer9Inn") * projected_ip / 9.0
-    if prop_type == "pitcher_hits_allowed":
-        return _float_stat(stats, "hitsPer9Inn") * projected_ip / 9.0
-    if prop_type == "pitcher_walks":
-        return _float_stat(stats, "walksPer9Inn") * projected_ip / 9.0
-    if prop_type == "pitcher_earned_runs":
-        return _float_stat(stats, "runsScoredPer9") * projected_ip / 9.0
-    return None
+        base = projected_ip * 3.0
+    elif prop_type == "pitcher_strikeouts":
+        base = _float_stat(stats, "strikeoutsPer9Inn") * projected_ip / 9.0
+    elif prop_type == "pitcher_hits_allowed":
+        base = _float_stat(stats, "hitsPer9Inn") * projected_ip / 9.0
+    elif prop_type == "pitcher_walks":
+        base = _float_stat(stats, "walksPer9Inn") * projected_ip / 9.0
+    elif prop_type == "pitcher_earned_runs":
+        base = _float_stat(stats, "runsScoredPer9") * projected_ip / 9.0
+    else:
+        return None
+    return base * _pitcher_matchup_multiplier(prop_type, opp_team_splits, pitch_hand)
 
 
 def _batter_projected_pa(context: dict[str, Any]) -> float | None:
@@ -148,7 +370,12 @@ def _batter_projected_pa(context: dict[str, Any]) -> float | None:
     return min(max(plate_appearances / games, 1.0), 5.0)
 
 
-def project_batter_prop(prop_type: str, line: float, context: dict[str, Any]) -> float | None:
+def project_batter_prop(
+    prop_type: str,
+    line: float,
+    context: dict[str, Any],
+    opp_pitcher: dict[str, Any] | None = None,
+) -> float | None:
     projected_pa = _batter_projected_pa(context)
     plate_appearances = _float_stat(context, "plate_appearances")
     if projected_pa is None or plate_appearances <= 0:
@@ -164,7 +391,12 @@ def project_batter_prop(prop_type: str, line: float, context: dict[str, Any]) ->
     }
     if prop_type not in counts:
         return None
-    projected = counts[prop_type] / plate_appearances * projected_pa
+    pitch_hand = str((opp_pitcher or {}).get("pitch_hand", ""))
+    season_rate = counts[prop_type] / plate_appearances
+    base_rate = _batter_split_rate(prop_type, context, season_rate, pitch_hand)
+    bat_side_eff = _effective_bat_side(str(context.get("bat_side", "")), pitch_hand)
+    multiplier = _batter_matchup_multiplier(prop_type, opp_pitcher, bat_side_eff)
+    projected = base_rate * projected_pa * multiplier
     return round(projected, 2)
 
 
@@ -278,6 +510,25 @@ def _batter_quality_pts(prop_type: str, context: dict[str, Any]) -> float:
     return min(max(score, 0.0), 12.0)
 
 
+def _batter_matchup_pts(prop_type: str, context: dict[str, Any], opp_pitcher: dict[str, Any] | None, side: str) -> float:
+    quality = _batter_quality_pts(prop_type, context)
+    pitch_hand = str((opp_pitcher or {}).get("pitch_hand", ""))
+    bat_side_eff = _effective_bat_side(str(context.get("bat_side", "")), pitch_hand)
+    multiplier = _batter_matchup_multiplier(prop_type, opp_pitcher, bat_side_eff)
+    if multiplier == 1.0:
+        return quality
+    favorable = (multiplier - 1.0) if side == "over" else (1.0 - multiplier)
+    return _clamp(quality + _clamp(favorable * 20.0, -3.0, 3.0), 0.0, 12.0)
+
+
+def _pitcher_matchup_pts(prop_type: str, opp_team_splits: dict[str, Any] | None, pitch_hand: str, side: str) -> float:
+    multiplier = _pitcher_matchup_multiplier(prop_type, opp_team_splits, pitch_hand)
+    if multiplier == 1.0:
+        return 0.0
+    favorable = (multiplier - 1.0) if side == "over" else (1.0 - multiplier)
+    return _clamp(5.0 + favorable * 40.0, 2.0, 10.0)
+
+
 def _role_pts(stats: dict[str, Any]) -> float:
     games_started = max(_float_stat(stats, "gamesStarted", _float_stat(stats, "gamesPlayed", 0.0)), 1.0)
     avg_outs = (_parse_innings(stats.get("inningsPitched")) / games_started) * 3.0
@@ -387,6 +638,7 @@ def _candidate_from_prop(
     bankroll_unit_mxn: float,
     tier_stakes_u: dict[str, float] | None,
     tier_stakes_mxn: dict[str, float] | None,
+    matchup_note: str = "",
 ) -> PropCandidate:
     fair_decimal = fair_decimal_odds(model_prob)
     stake_u = _stake_u_for_tier(score.tier, score.status, tier_stakes_u)
@@ -395,6 +647,8 @@ def _candidate_from_prop(
         f"{score.reason}; projection={projection:.2f} vs line={float(prop['line']):.1f}; "
         f"no_vig_prob={fair_market_prob:.3f}"
     )
+    if matchup_note:
+        notes = f"{notes}; {matchup_note}"
     return PropCandidate(
         date=str(prop["date"]),
         game=str(prop["game"]),
@@ -494,6 +748,7 @@ def _score_batter_prop(
     bankroll_unit_mxn: float,
     tier_stakes_u: dict[str, float] | None,
     tier_stakes_mxn: dict[str, float] | None,
+    opp_pitcher: dict[str, Any] | None = None,
 ) -> PropCandidate:
     side = str(prop.get("side", ""))
     line = float(prop["line"])
@@ -502,7 +757,7 @@ def _score_batter_prop(
     score_input = ScoreInput(
         projection_edge_pts=_batter_projection_edge_pts(signed_edge, line),
         pitcher_skill_pts=_batter_skill_pts(str(prop["prop_type"]), context),
-        matchup_pts=_batter_quality_pts(str(prop["prop_type"]), context),
+        matchup_pts=_batter_matchup_pts(str(prop["prop_type"]), context, opp_pitcher, side),
         role_pts=_batter_role_pts(context),
         recent_form_pts=_batter_sample_pts(context),
         price_pts=_price_pts(ev_pct),
@@ -522,6 +777,10 @@ def _score_batter_prop(
     )
     score = score_prop(score_input, coverage)
     score = _calibrate_batter_score(score, str(prop["prop_type"]), context, paired_market=paired_market)
+    pitch_hand = str((opp_pitcher or {}).get("pitch_hand", ""))
+    bat_side_eff = _effective_bat_side(str(context.get("bat_side", "")), pitch_hand)
+    multiplier = _batter_matchup_multiplier(str(prop["prop_type"]), opp_pitcher, bat_side_eff)
+    matchup_note = _matchup_note(multiplier, f"vs {pitch_hand}HP" if pitch_hand else "opp SP")
     return _candidate_from_prop(
         prop,
         model_prob,
@@ -533,6 +792,7 @@ def _score_batter_prop(
         bankroll_unit_mxn,
         tier_stakes_u,
         tier_stakes_mxn,
+        matchup_note,
     )
 
 
@@ -616,13 +876,29 @@ def apply_candidate_caps(
     return capped
 
 
+def _opposing_pitcher_for(
+    prop: dict[str, Any],
+    team_starter_index: dict[tuple[str, str], int],
+    pitcher_splits: dict[int, dict[str, Any]],
+) -> dict[str, Any] | None:
+    opponent = str(prop.get("opponent", ""))
+    starter_id = team_starter_index.get((str(prop.get("game", "")), opponent))
+    if starter_id is None:
+        return None
+    return pitcher_splits.get(starter_id)
+
+
 def _batter_candidates(
     props: list[dict[str, Any]],
     batter_context: dict[tuple[str, str], dict[str, Any]],
     bankroll_unit_mxn: float,
     tier_stakes_u: dict[str, float] | None,
     tier_stakes_mxn: dict[str, float] | None,
+    team_starter_index: dict[tuple[str, str], int] | None = None,
+    pitcher_splits: dict[int, dict[str, Any]] | None = None,
 ) -> list[PropCandidate]:
+    team_starter_index = team_starter_index or {}
+    pitcher_splits = pitcher_splits or {}
     candidates: list[PropCandidate] = []
     for pair in _paired_batter_props(props):
         fair_probs = _no_vig_probabilities(int(pair["over"]["odds_american"]), int(pair["under"]["odds_american"]))
@@ -631,7 +907,8 @@ def _batter_candidates(
             if not context:
                 candidates.append(_watch_batter_candidate(prop, "missing batter context"))
                 continue
-            projection = project_batter_prop(str(prop["prop_type"]), float(prop["line"]), context)
+            opp_pitcher = _opposing_pitcher_for(prop, team_starter_index, pitcher_splits)
+            projection = project_batter_prop(str(prop["prop_type"]), float(prop["line"]), context, opp_pitcher)
             if projection is None:
                 candidates.append(_watch_batter_candidate(prop, "missing batter stat context"))
                 continue
@@ -648,6 +925,7 @@ def _batter_candidates(
                     bankroll_unit_mxn,
                     tier_stakes_u,
                     tier_stakes_mxn,
+                    opp_pitcher,
                 )
             )
     for prop in _single_sided_batter_props(props):
@@ -655,7 +933,8 @@ def _batter_candidates(
         if not context:
             candidates.append(_watch_batter_candidate(prop, "missing batter context"))
             continue
-        projection = project_batter_prop(str(prop["prop_type"]), float(prop["line"]), context)
+        opp_pitcher = _opposing_pitcher_for(prop, team_starter_index, pitcher_splits)
+        projection = project_batter_prop(str(prop["prop_type"]), float(prop["line"]), context, opp_pitcher)
         if projection is None:
             candidates.append(_watch_batter_candidate(prop, "missing batter stat context"))
             continue
@@ -672,6 +951,7 @@ def _batter_candidates(
                 bankroll_unit_mxn,
                 tier_stakes_u,
                 tier_stakes_mxn,
+                opp_pitcher,
             )
         )
     return candidates
@@ -695,15 +975,37 @@ def build_prop_candidates(
     batter_beta_daily_pct: float = 0.25,
     tier_stakes_mxn: dict[str, float] | None = None,
     batter_context: dict[tuple[str, str], dict[str, Any]] | None = None,
+    pitcher_splits: dict[int, dict[str, Any]] | None = None,
+    team_hitting_splits: dict[str, dict[str, Any]] | None = None,
 ) -> list[PropCandidate]:
     pitcher_ids = _pitcher_index(schedule)
-    candidates: list[PropCandidate] = _batter_candidates(props, batter_context or {}, bankroll_unit_mxn, tier_stakes_u, tier_stakes_mxn)
+    team_starter_index = _team_starter_index(schedule)
+    pitcher_splits = pitcher_splits or {}
+    team_hitting_splits = team_hitting_splits or {}
+    active_lineup_hitting_splits = _active_lineup_hitting_splits(batter_context or {})
+    candidates: list[PropCandidate] = _batter_candidates(
+        props,
+        batter_context or {},
+        bankroll_unit_mxn,
+        tier_stakes_u,
+        tier_stakes_mxn,
+        team_starter_index,
+        pitcher_splits,
+    )
     for pair in _paired_pitcher_props(props):
         fair_probs = _no_vig_probabilities(int(pair["over"]["odds_american"]), int(pair["under"]["odds_american"]))
         for side, prop in pair.items():
             pitcher_id = pitcher_ids.get((str(prop["game"]), _normalize_name(str(prop["player"]))))
             stats = pitcher_stats.get(pitcher_id, {}) if pitcher_id is not None else {}
-            projection = _project_pitcher_prop(str(prop["prop_type"]), float(prop["line"]), stats) if stats else None
+            pitch_hand = str(pitcher_splits.get(pitcher_id, {}).get("pitch_hand", "")) if pitcher_id is not None else ""
+            opponent = str(prop.get("opponent", ""))
+            opp_active_lineup_splits = active_lineup_hitting_splits.get(opponent)
+            opp_team_splits = opp_active_lineup_splits or team_hitting_splits.get(opponent)
+            projection = (
+                _project_pitcher_prop(str(prop["prop_type"]), float(prop["line"]), stats, opp_team_splits, pitch_hand)
+                if stats
+                else None
+            )
             coverage = Coverage(
                 has_book_line=True,
                 has_pitcher_confirmed=pitcher_id is not None,
@@ -737,7 +1039,7 @@ def build_prop_candidates(
             score_input = ScoreInput(
                 projection_edge_pts=_projection_edge_pts(signed_edge, float(prop["line"])),
                 pitcher_skill_pts=_skill_pts(str(prop["prop_type"]), side, stats),
-                matchup_pts=0.0,
+                matchup_pts=_pitcher_matchup_pts(str(prop["prop_type"]), opp_team_splits, pitch_hand, side),
                 role_pts=_role_pts(stats),
                 recent_form_pts=_recent_form_pts(stats),
                 price_pts=_price_pts(ev_pct),
@@ -751,6 +1053,12 @@ def build_prop_candidates(
             )
             score = score_prop(score_input, coverage)
             score = _calibrate_score(score, str(prop["prop_type"]), side, stats, signed_edge)
+            matchup_label = f"vs {opponent} active lineup" if opp_active_lineup_splits else f"vs {opponent} lineup"
+            matchup_note = _matchup_note(
+                _pitcher_matchup_multiplier(str(prop["prop_type"]), opp_team_splits, pitch_hand),
+                matchup_label,
+            )
+            source_coverage = "bovada,mlb_stats,active_lineup" if opp_active_lineup_splits else "bovada,mlb_stats"
             candidates.append(
                 _candidate_from_prop(
                     prop,
@@ -759,10 +1067,11 @@ def build_prop_candidates(
                     score,
                     projection,
                     fair_probs[side],
-                    "bovada,mlb_stats",
+                    source_coverage,
                     bankroll_unit_mxn,
                     tier_stakes_u,
                     tier_stakes_mxn,
+                    matchup_note,
                 )
             )
     return apply_candidate_caps(

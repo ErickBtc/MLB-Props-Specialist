@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import date, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -145,6 +146,12 @@ def _pick_detail_lines(day: pd.DataFrame) -> list[str]:
     return lines
 
 
+def _iso_week_bounds(week: str) -> tuple[date, date]:
+    year_text, week_text = week.split("-W", maxsplit=1)
+    start = date.fromisocalendar(int(year_text), int(week_text), 1)
+    return start, start + timedelta(days=6)
+
+
 def render_daily_review(date: str, frame: pd.DataFrame) -> str:
     raw_day = frame[frame["date"] == date].copy()
     day = _reviewable_frame(raw_day)
@@ -195,12 +202,19 @@ def render_daily_review(date: str, frame: pd.DataFrame) -> str:
 
 
 def render_weekly_review(week: str, frame: pd.DataFrame) -> str:
+    start, end = _iso_week_bounds(week)
+    if "date" in frame:
+        dates = pd.to_datetime(frame["date"], errors="coerce").dt.date
+        frame = frame[(dates >= start) & (dates <= end)].copy()
+    else:
+        frame = frame.iloc[0:0].copy()
     frame = _reviewable_frame(frame)
     risked_mxn = _numeric_sum(frame, "stake_mxn")
     profit_mxn = _numeric_sum(frame, "profit_mxn")
     lines = [
         f"# MLB Props Weekly Review - {week}",
         "",
+        f"- Period: {start.isoformat()} to {end.isoformat()}",
         f"- Graded rows: {len(frame)}",
         f"- Risked: {_money(risked_mxn)}",
         f"- Net Profit: {_money(profit_mxn)}",

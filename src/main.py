@@ -9,7 +9,14 @@ from src.fetchers.base import FetchCache
 from src.fetchers.bovada import fetch_bovada_props
 from src.fetchers.bovada import BovadaAudit
 from src.freshness import coverage_drop_warnings, stale_source_warnings
-from src.fetchers.mlb_stats import fetch_active_rosters, fetch_hitter_season_stats, fetch_pitcher_season_stats, fetch_schedule
+from src.fetchers.mlb_stats import (
+    fetch_active_rosters,
+    fetch_hitter_season_stats,
+    fetch_pitcher_season_stats,
+    fetch_pitcher_splits,
+    fetch_schedule,
+    fetch_team_hitting_splits,
+)
 from src.fetchers.savant import fetch_batter_savant_metrics
 from src.models import SourceRecord
 from src.pipeline import build_batter_context, build_prop_candidates
@@ -57,6 +64,16 @@ def _batter_teams(props: list[dict]) -> set[str]:
         for prop in props
         if str(prop.get("prop_type", "")).startswith("batter_") and prop.get("team")
     }
+
+
+def _slate_teams(games: list[dict]) -> set[str]:
+    teams: set[str] = set()
+    for game in games:
+        for side in ("away_team", "home_team"):
+            team = game.get(side)
+            if team:
+                teams.add(str(team))
+    return teams
 
 
 def _roster_player_ids(rosters: dict[str, dict[str, dict]]) -> set[int]:
@@ -112,9 +129,17 @@ def run(argv: list[str] | None = None) -> int:
             bovada_audit = _audit_from_props(props)
         pitcher_stats, stat_records = fetch_pitcher_season_stats(games, cache, args.date[:4])
         sources.extend(stat_records)
+        pitcher_splits, pitcher_split_records = fetch_pitcher_splits(games, cache, args.date[:4])
+        sources.extend(pitcher_split_records)
+        team_hitting_splits: dict = {}
+        slate_teams = _slate_teams(games)
+        if slate_teams:
+            team_hitting_splits, team_split_records = fetch_team_hitting_splits(args.date[:4], slate_teams, cache)
+            sources.extend(team_split_records)
         batter_teams = _batter_teams(props)
-        if batter_teams:
-            rosters, roster_records = fetch_active_rosters(args.date[:4], batter_teams, cache)
+        context_teams = set(slate_teams) | batter_teams
+        if context_teams:
+            rosters, roster_records = fetch_active_rosters(args.date[:4], context_teams, cache)
             sources.extend(roster_records)
             hitter_stats, hitter_records = fetch_hitter_season_stats(_roster_player_ids(rosters), cache, args.date[:4])
             sources.extend(hitter_records)
@@ -144,6 +169,8 @@ def run(argv: list[str] | None = None) -> int:
             batter_beta_daily_pct=config.caps.batter_beta_daily_pct,
             tier_stakes_mxn=config.tier_stakes_mxn,
             batter_context=batter_context,
+            pitcher_splits=pitcher_splits,
+            team_hitting_splits=team_hitting_splits,
         )
 
     cache.write_source_log(sources)

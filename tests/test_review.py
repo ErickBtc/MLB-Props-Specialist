@@ -161,3 +161,27 @@ def test_render_weekly_review_excludes_watch_rows_from_metrics():
     assert "- Graded rows: 1" in review
     assert "- Pitcher core: 1-0-0 / $120.00 MXN" in review
     assert "- Batter core: 0-0-0 / $0.00 MXN" in review
+
+
+def test_render_weekly_review_filters_to_requested_iso_week():
+    frame = pd.DataFrame(
+        {
+            "date": ["2026-05-31", "2026-06-06", "2026-06-07"],
+            "prop_type": ["pitcher_strikeouts", "pitcher_strikeouts", "batter_total_bases"],
+            "tier": ["LEAN PROP", "LEAN PROP", "PRIME PROP"],
+            "status": ["BET", "BET", "BET"],
+            "model_prob": [0.6, 0.6, 0.6],
+            "wlp": ["W", "W", "L"],
+            "stake_mxn": [100.0, 300.0, 1000.0],
+            "profit_u": [1.2, 2.0, -10.0],
+            "profit_mxn": [120.0, 200.0, -1000.0],
+            "source_coverage": ["bovada,mlb_stats"] * 3,
+        }
+    )
+
+    review = render_weekly_review("2026-W23", frame)
+
+    assert "- Period: 2026-06-01 to 2026-06-07" in review
+    assert "- Graded rows: 2" in review
+    assert "- Risked: $1,300.00 MXN" in review
+    assert "- Net Profit: -$800.00 MXN" in review

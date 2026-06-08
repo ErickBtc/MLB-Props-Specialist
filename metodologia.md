@@ -41,6 +41,7 @@ LEAN:
 
 - Muestras pequenas no deben dominar el modelo.
 - Splits recientes ayudan como ajuste, no como base unica.
+- El oponente entra siempre en la proyeccion, separado por mano (L/R): el pitcher abridor para bateadores y el lineup rival para pitchers. En pitcher props, el modelo prefiere un perfil de lineup activo ponderado por PA y usa el split agregado del equipo como fallback. Es un multiplicador centrado en la media de liga y acotado a +/-15% que puede bajar o subir la proyeccion; muestras insuficientes caen a neutral.
 - Cambios de rol, lesiones, pitch count y bullpen usage pueden justificar reducciones.
 - Si el lineup, pitcher abridor o clima no esta confirmado, baja score o espera.
 - Si el mercado se mueve contra el pick antes de apostar, recalcula EV y CLV esperado.

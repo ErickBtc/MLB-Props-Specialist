@@ -55,7 +55,25 @@ def build_team_roster_url(team_id: int, season: str) -> str:
 
 def build_people_hitting_stats_url(player_ids: list[int], season: str) -> str:
     ids = ",".join(str(player_id) for player_id in player_ids)
-    return f"https://statsapi.mlb.com/api/v1/people?personIds={ids}&hydrate=stats(group=[hitting],type=[season],season={season})"
+    return (
+        f"https://statsapi.mlb.com/api/v1/people?personIds={ids}"
+        f"&hydrate=stats(group=[hitting],type=[season,statSplits],sitCodes=[vl,vr],season={season})"
+    )
+
+
+def build_people_pitching_splits_url(player_ids: list[int], season: str) -> str:
+    ids = ",".join(str(player_id) for player_id in player_ids)
+    return (
+        f"https://statsapi.mlb.com/api/v1/people?personIds={ids}"
+        f"&hydrate=stats(group=[pitching],type=[statSplits],sitCodes=[vl,vr],season={season})"
+    )
+
+
+def build_team_hitting_splits_url(team_id: int, season: str) -> str:
+    return (
+        f"https://statsapi.mlb.com/api/v1/teams/{team_id}/stats"
+        f"?stats=statSplits&sitCodes=vl,vr&group=hitting&season={season}"
+    )
 
 
 def build_boxscore_url(game_pk: int) -> str:
@@ -159,15 +177,47 @@ def normalize_pitcher_season_stats(payload: dict[str, Any]) -> dict[str, Any]:
     return dict(splits[0].get("stat", {}))
 
 
-def _first_hitting_stat(person: dict[str, Any]) -> dict[str, Any]:
+SPLIT_SIT_CODES = ("vl", "vr")
+
+
+def _hitting_season_and_splits(person: dict[str, Any]) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    season_stat: dict[str, Any] = {}
+    splits: dict[str, dict[str, Any]] = {}
     for stats_block in person.get("stats", []):
-        group = stats_block.get("group", {}).get("displayName", "")
-        if group and str(group).lower() != "hitting":
+        group = str(stats_block.get("group", {}).get("displayName", "")).lower()
+        if group and group != "hitting":
             continue
-        splits = stats_block.get("splits", [])
-        if splits:
-            return dict(splits[0].get("stat", {}))
-    return {}
+        block_type = str(stats_block.get("type", {}).get("displayName", "")).lower()
+        for split in stats_block.get("splits", []):
+            stat = split.get("stat", {})
+            code = split.get("split", {}).get("code")
+            if block_type == "statsplits" and code in SPLIT_SIT_CODES:
+                splits[str(code)] = dict(stat)
+            elif (block_type == "season" or not block_type) and not code and not season_stat:
+                season_stat = dict(stat)
+    return season_stat, splits
+
+
+def _first_hitting_stat(person: dict[str, Any]) -> dict[str, Any]:
+    season_stat, _ = _hitting_season_and_splits(person)
+    return season_stat
+
+
+def _hand_split_row(stat: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "pa": _float_stat(stat, "plateAppearances"),
+        "at_bats": _float_stat(stat, "atBats"),
+        "hits": _float_stat(stat, "hits"),
+        "total_bases": _float_stat(stat, "totalBases"),
+        "home_runs": _float_stat(stat, "homeRuns"),
+        "rbi": _float_stat(stat, "rbi"),
+        "strikeouts": _float_stat(stat, "strikeOuts"),
+        "walks": _float_stat(stat, "baseOnBalls"),
+        "avg": _float_stat(stat, "avg"),
+        "obp": _float_stat(stat, "obp"),
+        "slg": _float_stat(stat, "slg"),
+        "ops": _float_stat(stat, "ops"),
+    }
 
 
 def normalize_hitter_season_stats(payload: dict[str, Any]) -> dict[int, dict[str, Any]]:
@@ -176,11 +226,12 @@ def normalize_hitter_season_stats(payload: dict[str, Any]) -> dict[int, dict[str
         player_id = person.get("id")
         if not player_id:
             continue
-        raw = _first_hitting_stat(person)
+        raw, splits = _hitting_season_and_splits(person)
         if not raw:
             continue
-        hitters[int(player_id)] = {
+        row: dict[str, Any] = {
             "player": str(person.get("fullName", "")),
+            "bat_side": str(person.get("batSide", {}).get("code", "")),
             "games_played": _float_stat(raw, "gamesPlayed"),
             "plate_appearances": _float_stat(raw, "plateAppearances"),
             "at_bats": _float_stat(raw, "atBats"),
@@ -190,9 +241,16 @@ def normalize_hitter_season_stats(payload: dict[str, Any]) -> dict[int, dict[str
             "rbi": _float_stat(raw, "rbi"),
             "runs": _float_stat(raw, "runs"),
             "stolen_bases": _float_stat(raw, "stolenBases"),
+            "strikeouts": _float_stat(raw, "strikeOuts"),
+            "walks": _float_stat(raw, "baseOnBalls"),
+            "obp": _float_stat(raw, "obp"),
             "ops": _float_stat(raw, "ops"),
             "slugging": _float_stat(raw, "slg"),
         }
+        for code in SPLIT_SIT_CODES:
+            if code in splits:
+                row[f"split_{code}"] = _hand_split_row(splits[code])
+        hitters[int(player_id)] = row
     return hitters
 
 
@@ -282,6 +340,103 @@ def fetch_pitcher_season_stats(schedule: list[dict[str, Any]], cache: FetchCache
                 pitcher_stats[pitcher_id] = normalized
     cache.write_processed_json(pitcher_stats, "pitcher-season-stats")
     return pitcher_stats, records
+
+
+def normalize_pitcher_splits(payload: dict[str, Any]) -> dict[int, dict[str, Any]]:
+    splits: dict[int, dict[str, Any]] = {}
+    for person in payload.get("people", []):
+        player_id = person.get("id")
+        if not player_id:
+            continue
+        entry: dict[str, Any] = {"pitch_hand": str(person.get("pitchHand", {}).get("code", ""))}
+        for stats_block in person.get("stats", []):
+            group = str(stats_block.get("group", {}).get("displayName", "")).lower()
+            if group and group != "pitching":
+                continue
+            for split in stats_block.get("splits", []):
+                code = split.get("split", {}).get("code")
+                if code not in SPLIT_SIT_CODES:
+                    continue
+                stat = split.get("stat", {})
+                entry[f"split_{code}"] = {
+                    "ab": _float_stat(stat, "atBats"),
+                    "bf": _float_stat(stat, "battersFaced"),
+                    "avg": _float_stat(stat, "avg"),
+                    "slg": _float_stat(stat, "slg"),
+                    "ops": _float_stat(stat, "ops"),
+                    "k": _float_stat(stat, "strikeOuts"),
+                    "bb": _float_stat(stat, "baseOnBalls"),
+                    "hr": _float_stat(stat, "homeRuns"),
+                }
+        splits[int(player_id)] = entry
+    return splits
+
+
+def fetch_pitcher_splits(schedule: list[dict[str, Any]], cache: FetchCache, season: str, chunk_size: int = 40) -> tuple[dict[int, dict[str, Any]], list[object]]:
+    splits: dict[int, dict[str, Any]] = {}
+    records: list[object] = []
+    ordered_ids = sorted(_probable_pitcher_ids(schedule))
+    for index in range(0, len(ordered_ids), chunk_size):
+        chunk = ordered_ids[index : index + chunk_size]
+        if not chunk:
+            continue
+        url = build_people_pitching_splits_url(chunk, season)
+        result = fetch_json(url, source="mlb_stats", timeout=30)
+        records.append(cache.write_json(result, f"pitcher-splits-{index // chunk_size + 1}"))
+        if result.status == "ok":
+            splits.update(normalize_pitcher_splits(result.payload))
+    cache.write_processed_json(splits, "pitcher-splits")
+    return splits, records
+
+
+def _team_hitting_split_row(stat: dict[str, Any]) -> dict[str, Any]:
+    plate_appearances = _float_stat(stat, "plateAppearances")
+    strikeouts = _float_stat(stat, "strikeOuts")
+    walks = _float_stat(stat, "baseOnBalls")
+    home_runs = _float_stat(stat, "homeRuns")
+    denominator = plate_appearances if plate_appearances else 0.0
+    return {
+        "pa": plate_appearances,
+        "k_pct": (strikeouts / denominator) if denominator else 0.0,
+        "bb_pct": (walks / denominator) if denominator else 0.0,
+        "hr_rate": (home_runs / denominator) if denominator else 0.0,
+        "avg": _float_stat(stat, "avg"),
+        "obp": _float_stat(stat, "obp"),
+        "slg": _float_stat(stat, "slg"),
+        "ops": _float_stat(stat, "ops"),
+    }
+
+
+def normalize_team_hitting_splits(payload: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    stats = payload.get("stats", [])
+    if not stats:
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for split in stats[0].get("splits", []):
+        code = split.get("split", {}).get("code")
+        if code not in SPLIT_SIT_CODES:
+            continue
+        out[str(code)] = _team_hitting_split_row(split.get("stat", {}))
+    return out
+
+
+def fetch_team_hitting_splits(season: str, teams: set[str], cache: FetchCache) -> tuple[dict[str, dict[str, dict[str, Any]]], list[object]]:
+    team_to_id = {abbr: team_id for team_id, abbr in TEAM_ID_TO_ABBR.items()}
+    splits: dict[str, dict[str, dict[str, Any]]] = {}
+    records: list[object] = []
+    for team in sorted(teams):
+        team_id = team_to_id.get(team)
+        if not team_id:
+            continue
+        url = build_team_hitting_splits_url(team_id, season)
+        result = fetch_json(url, source="mlb_stats", timeout=20)
+        records.append(cache.write_json(result, f"team-hitting-splits-{team}"))
+        if result.status == "ok":
+            normalized = normalize_team_hitting_splits(result.payload)
+            if normalized:
+                splits[team] = normalized
+    cache.write_processed_json(splits, "team-hitting-splits")
+    return splits, records
 
 
 def fetch_active_rosters(season: str, teams: set[str], cache: FetchCache) -> tuple[dict[str, dict[str, dict[str, Any]]], list[object]]:

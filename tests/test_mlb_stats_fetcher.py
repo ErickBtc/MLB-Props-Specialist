@@ -4,9 +4,12 @@ from pathlib import Path
 from src.fetchers.mlb_stats import (
     build_people_hitting_stats_url,
     build_schedule_url,
+    build_team_hitting_splits_url,
     normalize_hitter_season_stats,
+    normalize_pitcher_splits,
     normalize_roster_players,
     normalize_schedule,
+    normalize_team_hitting_splits,
     team_abbreviation,
 )
 
@@ -107,3 +110,122 @@ def test_normalize_hitter_season_stats_extracts_core_counts():
     assert stats[592450]["total_bases"] == 120.0
     assert stats[592450]["home_runs"] == 18.0
     assert stats[592450]["slugging"] == 0.667
+
+
+def test_build_people_hitting_stats_url_requests_handedness_splits():
+    url = build_people_hitting_stats_url([592450], "2026")
+
+    assert "type=[season,statSplits]" in url
+    assert "sitCodes=[vl,vr]" in url
+
+
+def test_normalize_hitter_season_stats_captures_bat_side_and_splits():
+    payload = {
+        "people": [
+            {
+                "id": 592450,
+                "fullName": "Aaron Judge",
+                "batSide": {"code": "R"},
+                "stats": [
+                    {
+                        "group": {"displayName": "hitting"},
+                        "type": {"displayName": "season"},
+                        "splits": [
+                            {
+                                "stat": {
+                                    "plateAppearances": 261,
+                                    "atBats": 220,
+                                    "hits": 53,
+                                    "totalBases": 114,
+                                    "homeRuns": 17,
+                                    "rbi": 40,
+                                    "runs": 38,
+                                    "stolenBases": 5,
+                                    "ops": "1.000",
+                                    "slg": ".600",
+                                }
+                            }
+                        ],
+                    },
+                    {
+                        "group": {"displayName": "hitting"},
+                        "type": {"displayName": "statSplits"},
+                        "splits": [
+                            {"split": {"code": "vl"}, "stat": {"plateAppearances": 76, "atBats": 65, "hits": 14, "totalBases": 30, "homeRuns": 5, "rbi": 10, "strikeOuts": 18, "baseOnBalls": 8, "ops": ".850"}},
+                            {"split": {"code": "vr"}, "stat": {"plateAppearances": 185, "atBats": 155, "hits": 39, "totalBases": 84, "homeRuns": 12, "rbi": 30, "strikeOuts": 45, "baseOnBalls": 20, "ops": ".920"}},
+                        ],
+                    },
+                ],
+            }
+        ]
+    }
+
+    stats = normalize_hitter_season_stats(payload)
+    row = stats[592450]
+
+    assert row["bat_side"] == "R"
+    assert row["plate_appearances"] == 261.0
+    assert row["split_vl"]["pa"] == 76.0
+    assert row["split_vl"]["at_bats"] == 65.0
+    assert row["split_vr"]["hits"] == 39.0
+    assert row["split_vr"]["total_bases"] == 84.0
+    assert row["split_vr"]["strikeouts"] == 45.0
+    assert row["split_vr"]["walks"] == 20.0
+    assert row["split_vr"]["ops"] == 0.920
+
+
+def test_normalize_pitcher_splits_parses_hand_and_rates():
+    payload = {
+        "people": [
+            {
+                "id": 682243,
+                "fullName": "Bryce Miller",
+                "pitchHand": {"code": "R"},
+                "stats": [
+                    {
+                        "group": {"displayName": "pitching"},
+                        "type": {"displayName": "statSplits"},
+                        "splits": [
+                            {"split": {"code": "vl"}, "stat": {"atBats": 37, "battersFaced": 39, "avg": ".162", "slg": ".216", "ops": ".421", "strikeOuts": 9, "baseOnBalls": 2, "homeRuns": 0}},
+                            {"split": {"code": "vr"}, "stat": {"atBats": 38, "battersFaced": 40, "avg": ".237", "slg": ".421", "ops": ".677", "strikeOuts": 11, "baseOnBalls": 1, "homeRuns": 2}},
+                        ],
+                    }
+                ],
+            }
+        ]
+    }
+
+    splits = normalize_pitcher_splits(payload)
+
+    assert splits[682243]["pitch_hand"] == "R"
+    assert splits[682243]["split_vl"]["avg"] == 0.162
+    assert splits[682243]["split_vr"]["bf"] == 40.0
+    assert splits[682243]["split_vr"]["hr"] == 2.0
+
+
+def test_normalize_team_hitting_splits_computes_rates():
+    payload = {
+        "stats": [
+            {
+                "splits": [
+                    {"split": {"code": "vl"}, "stat": {"plateAppearances": 800, "strikeOuts": 160, "baseOnBalls": 80, "homeRuns": 32, "avg": ".250", "obp": ".330", "slg": ".440", "ops": ".770"}},
+                    {"split": {"code": "vr"}, "stat": {"plateAppearances": 1600, "strikeOuts": 400, "baseOnBalls": 160, "homeRuns": 60, "avg": ".240", "obp": ".320", "slg": ".420", "ops": ".740"}},
+                ]
+            }
+        ]
+    }
+
+    splits = normalize_team_hitting_splits(payload)
+
+    assert round(splits["vl"]["k_pct"], 3) == 0.200
+    assert round(splits["vr"]["bb_pct"], 3) == 0.100
+    assert splits["vl"]["ops"] == 0.770
+
+
+def test_build_team_hitting_splits_url():
+    url = build_team_hitting_splits_url(147, "2026")
+
+    assert "teams/147/stats" in url
+    assert "stats=statSplits" in url
+    assert "sitCodes=vl,vr" in url
+    assert "group=hitting" in url

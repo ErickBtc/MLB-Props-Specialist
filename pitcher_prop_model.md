@@ -2,6 +2,28 @@
 
 The pitcher model prices strikeouts, outs/IP, hits allowed, walks, and earned runs using current Bovada lines plus pitcher, opponent, park, weather, role, and market context.
 
+## Opponent Lineup Matchup Adjustment
+
+The pitcher projection is adjusted for the **opposing lineup**, split by the
+pitcher's throwing hand. The model now prefers an active-roster lineup profile
+built from the opponent hitters with the most plate appearances, then falls back
+to the opponent team split versus LHP or RHP when player-level context is not
+available:
+
+- A bounded multiplier (±15%, centered on league average) scales the projection by
+  opponent lineup K% for strikeouts, opponent AVG for hits allowed, opponent BB%
+  for walks, and opponent OPS for earned runs. Outs/IP use a mild inverse of
+  opponent OPS (a strong lineup trims expected outs).
+- The active lineup profile uses batter splits versus the starter's throwing hand
+  when sample size is sufficient; otherwise it uses the hitter's season row.
+- Missing opponent context falls back to neutral (no adjustment), so the model
+  behaves exactly as before when splits are unavailable.
+
+The adjustment can lower as well as raise the projection. It flows into model
+probability, EV and tier, also feeds the matchup component of the quant score, and
+the applied multiplier is recorded in the candidate notes (e.g.
+`vs STL active lineup x1.08` or `vs STL lineup x1.08` when using the team fallback).
+
 ## Strikeouts
 
 Core inputs:

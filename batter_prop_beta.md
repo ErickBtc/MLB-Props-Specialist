@@ -2,6 +2,23 @@
 
 Batter props are core model candidates when Bovada lines, active roster context, MLB hitting stats and available Savant quality signals support a projection. They must still carry market-specific guardrails because batter markets are more lineup-, context- and variance-sensitive than most pitcher props.
 
+## Opponent Matchup Adjustment
+
+The batter projection is not a raw season rate. It is adjusted for the **opposing
+starting pitcher**, split by handedness:
+
+- Base rate uses the batter's split versus the starter's throwing hand (vs LHP or
+  vs RHP) when that split has enough plate appearances; otherwise it falls back to
+  the season rate. Switch hitters use the side opposite the pitcher's hand.
+- A bounded multiplier (±15%, centered on league average) then scales the
+  projection by how the starter suppresses the batter's side: opponent-AVG for
+  hits, opponent-SLG for total bases, HR rate for home runs, and opponent-OPS for
+  RBI / runs / hits+runs+RBI.
+
+The adjustment can lower as well as raise the projection, so it sharpens the
+estimate rather than inflating it. It flows into model probability, EV and tier,
+and the applied multiplier is recorded in the candidate notes (e.g. `vs LHP x0.91`).
+
 ## Constraints
 
 - Use the standard daily, player, game, team and correlation caps.
