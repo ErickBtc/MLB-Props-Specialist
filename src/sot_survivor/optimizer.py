@@ -19,9 +19,30 @@ from sot_survivor.probability import posterior_shots_on_target_rate
 from sot_survivor.projection import project_player
 
 
+def _clamp(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
+
+
 def _candidate_seed(seed: int, player_id: str) -> int:
     digest = hashlib.sha256(f"{seed}:{player_id}".encode()).hexdigest()
     return int(digest[:16], 16)
+
+
+def observed_field_daily_survival(
+    state: SurvivorState,
+    *,
+    default: float = 0.58,
+    bounds: tuple[float, float] = (0.05, 0.95),
+) -> float:
+    rates = [
+        float(row["survival_pct"]) / 100.0
+        for row in state.field_history
+        if "survival_pct" in row
+    ]
+    if not rates:
+        return default
+    average = sum(rates) / len(rates)
+    return _clamp(average, *bounds)
 
 
 def _bounded_gaussian_count(rng: random.Random, count: int, probability: float) -> int:
@@ -104,6 +125,7 @@ def rank_daily_players(
         by_team[match.home] = match
         by_team[match.away] = match
     used = set(state.used_player_ids)
+    field_daily_survival = observed_field_daily_survival(state)
     projections: list[PlayerProjection] = []
     for profile in profiles:
         match = by_team.get(profile.team)
@@ -124,6 +146,7 @@ def rank_daily_players(
             state.current_field_size,
             simulations=simulations,
             seed=seed,
+            field_daily_survival=field_daily_survival,
         )
         projections.append(replace(projection, win_score=score))
     projections.sort(
@@ -135,9 +158,17 @@ def rank_daily_players(
         ),
         reverse=True,
     )
-    warnings = ()
+    warnings: list[str] = []
     if not projections:
-        warnings = ("no_eligible_players",)
+        warnings.append("no_eligible_players")
+    elif _recommendation_is_popularity_sensitive(
+        projections,
+        field_size=state.current_field_size,
+        simulations=simulations,
+        seed=seed,
+        field_daily_survival=field_daily_survival,
+    ):
+        warnings.append("popularity_sensitive_recommendation")
     return DailyRanking(
         date=date,
         as_of=as_of,
@@ -145,5 +176,61 @@ def rank_daily_players(
         projections=tuple(projections),
         field_size=state.current_field_size,
         simulations=simulations,
-        warnings=warnings,
+        warnings=tuple(warnings),
     )
+
+
+def _scenario_top_player_id(
+    contenders: list[PlayerProjection],
+    *,
+    popularity_multiplier: float,
+    field_size: int,
+    simulations: int,
+    seed: int,
+    field_daily_survival: float,
+) -> str:
+    best_key: tuple[float, float, float, str] | None = None
+    best_player_id = contenders[0].player_id
+    for projection in contenders:
+        popularity = round(
+            _clamp(projection.estimated_popularity * popularity_multiplier, 0.02, 0.68),
+            4,
+        )
+        score = simulate_candidate_win_score(
+            replace(projection, estimated_popularity=popularity),
+            field_size,
+            simulations=simulations,
+            seed=seed,
+            field_daily_survival=field_daily_survival,
+        )
+        key = (score, projection.probability_at_least_one, -projection.future_value, projection.player_id)
+        if best_key is None or key > best_key:
+            best_key = key
+            best_player_id = projection.player_id
+    return best_player_id
+
+
+def _recommendation_is_popularity_sensitive(
+    projections: list[PlayerProjection],
+    *,
+    field_size: int,
+    simulations: int,
+    seed: int,
+    field_daily_survival: float,
+) -> bool:
+    if len(projections) < 2:
+        return False
+    contenders = projections[: min(5, len(projections))]
+    recommended = projections[0].player_id
+    for multiplier in (0.5, 1.5):
+        top = _scenario_top_player_id(
+            contenders,
+            popularity_multiplier=multiplier,
+            field_size=field_size,
+            simulations=simulations,
+            seed=seed,
+            field_daily_survival=field_daily_survival,
+        )
+        if top != recommended:
+            return True
+    return False

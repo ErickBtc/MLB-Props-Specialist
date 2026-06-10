@@ -162,6 +162,16 @@ def test_cli_context_rank_record_grade_update_and_review(tmp_path: Path) -> None
     assert review["calibration"]["observations"] == 1
     assert 0 <= review["calibration"]["brier"] <= 1
 
+    assert main(["--data-dir", str(data_dir), "recalibrate"]) == 0
+    backtest = json.loads((data_dir / "reports" / "backtests" / "latest.json").read_text())
+    calibration = json.loads(
+        (data_dir / "processed" / "model_calibration.json").read_text()
+    )
+    assert backtest["historical_observations"] == 0
+    assert backtest["live_observations"] == 1
+    assert calibration["observations"] == 1
+    assert "FW" in backtest["by_position"]
+
 
 def test_rank_after_kickoff_returns_explicit_no_candidates(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"

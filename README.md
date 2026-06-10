@@ -107,6 +107,16 @@ El ranking completo queda en `data/reports/daily/` como JSON, CSV y Markdown.
 .venv/bin/sot-survivor review --date 2026-06-11
 ```
 
+6. Recalibrar el modelo con los resultados reales acumulados del torneo:
+
+```bash
+.venv/bin/sot-survivor recalibrate
+```
+
+Combina el histórico de StatsBomb con los picks ya liquidados (`GRADED`) y actualiza
+`data/processed/model_calibration.json`. Ejecútalo después de cada `grade` para que el
+calibrador incorpore la evidencia real del Mundial 2026.
+
 ## Backtest
 
 ```bash

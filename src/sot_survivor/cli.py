@@ -11,8 +11,10 @@ from typing import Any
 
 from sot_survivor.backtest import (
     apply_walk_forward_calibration,
+    build_live_rows,
     build_walk_forward_rows,
     evaluate_backtest,
+    evaluate_backtest_by_position,
     fit_logit_calibration,
 )
 from sot_survivor.context import build_context_template, load_contexts
@@ -394,29 +396,98 @@ def command_review(args: argparse.Namespace) -> int:
     return 0
 
 
+def _evaluation_payload(
+    raw_rows: list[dict[str, Any]],
+    calibrated_rows: list[dict[str, Any]],
+    calibration: dict[str, Any],
+    **extra: Any,
+) -> dict[str, Any]:
+    raw_metrics = evaluate_backtest(raw_rows)
+    metrics = evaluate_backtest(calibrated_rows)
+    return {
+        **metrics,
+        "raw_brier": raw_metrics["brier"],
+        "raw_log_loss": raw_metrics["log_loss"],
+        "by_position": evaluate_backtest_by_position(calibrated_rows),
+        "calibration": calibration,
+        "generated_at": now_iso(),
+        **extra,
+    }
+
+
 def command_backtest(args: argparse.Namespace) -> int:
     data_dir = _data_dir(args)
     records = json.loads(Path(args.input).read_text(encoding="utf-8"))
     raw_rows = build_walk_forward_rows(records)
     calibrated_rows = apply_walk_forward_calibration(raw_rows)
-    raw_metrics = evaluate_backtest(raw_rows)
-    metrics = evaluate_backtest(calibrated_rows)
     calibration = fit_logit_calibration(raw_rows)
     write_json(data_dir / "processed" / "model_calibration.json", calibration)
-    payload = {
-        **metrics,
-        "raw_brier": raw_metrics["brier"],
-        "raw_log_loss": raw_metrics["log_loss"],
-        "calibration": calibration,
-        "generated_at": now_iso(),
-        "input": str(Path(args.input).resolve()),
-    }
+    payload = _evaluation_payload(
+        raw_rows,
+        calibrated_rows,
+        calibration,
+        input=str(Path(args.input).resolve()),
+    )
     path = write_json(data_dir / "reports" / "backtests" / "latest.json", payload)
     write_json(
         data_dir / "reports" / "backtests" / "latest-rows.json",
         calibrated_rows,
     )
     print(f"Backtest written: {path}")
+    return 0
+
+
+def command_recalibrate(args: argparse.Namespace) -> int:
+    data_dir = _data_dir(args)
+    state = load_state(_state_path(data_dir), initial_field_size=args.field_size)
+    input_path = (
+        Path(args.input).expanduser().resolve()
+        if args.input
+        else data_dir / "normalized" / "statsbomb" / "historical.json"
+    )
+    historical_rows: list[dict[str, Any]] = []
+    if input_path.exists():
+        records = json.loads(input_path.read_text(encoding="utf-8"))
+        historical_rows = build_walk_forward_rows(records)
+    daily_rankings: dict[str, dict[str, Any]] = {}
+    for pick in state.picks:
+        if pick.get("status") != "GRADED":
+            continue
+        date = str(pick.get("date"))
+        daily_rankings[date] = read_json(
+            data_dir / "reports" / "daily" / f"{date}-ranking.json",
+            default={},
+        )
+    profiles = _profiles(data_dir / "processed" / "player_profiles.json")
+    positions = {profile.player_id: profile.position for profile in profiles}
+    live_rows = build_live_rows(state.picks, daily_rankings, positions)
+    combined_rows = sorted(
+        [*historical_rows, *live_rows],
+        key=lambda row: (str(row["date"]), str(row.get("player_id", ""))),
+    )
+    if not combined_rows:
+        print("error: no observations available for recalibration", file=sys.stderr)
+        return 2
+    calibrated_rows = apply_walk_forward_calibration(combined_rows)
+    calibration = fit_logit_calibration(combined_rows)
+    write_json(data_dir / "processed" / "model_calibration.json", calibration)
+    payload = _evaluation_payload(
+        combined_rows,
+        calibrated_rows,
+        calibration,
+        historical_observations=len(historical_rows),
+        live_observations=len(live_rows),
+        input=str(input_path) if input_path.exists() else None,
+    )
+    path = write_json(data_dir / "reports" / "backtests" / "latest.json", payload)
+    write_json(
+        data_dir / "reports" / "backtests" / "latest-rows.json",
+        calibrated_rows,
+    )
+    print(
+        f"Recalibration written: {path} "
+        f"(historical={len(historical_rows)}, live={len(live_rows)})"
+    )
     return 0
 
 
@@ -476,6 +547,10 @@ def build_parser() -> argparse.ArgumentParser:
     backtest = subparsers.add_parser("backtest")
     backtest.add_argument("--input", required=True)
     backtest.set_defaults(handler=command_backtest)
+
+    recalibrate = subparsers.add_parser("recalibrate")
+    recalibrate.add_argument("--input", default=None)
+    recalibrate.set_defaults(handler=command_recalibrate)
     return parser
 
 

@@ -107,6 +107,7 @@ class PlayerProjection(Serializable):
     source_health: str
     alerts: tuple[str, ...]
     rationale: str
+    raw_probability_at_least_one: float = 0.0
 
 
 @dataclass(frozen=True)

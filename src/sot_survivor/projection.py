@@ -85,12 +85,12 @@ def project_player(
         1.60,
     )
     adjusted_rate = base_rate * adjustment
-    probability = gamma_poisson_at_least_one(
+    raw_probability = gamma_poisson_at_least_one(
         alpha,
         beta,
         exposure=(minutes / 90.0) * adjustment,
     )
-    probability = calibrate_probability(probability, calibration)
+    probability = calibrate_probability(raw_probability, calibration)
     source_health, alerts = _health(profile, context)
     if context.source_health == "missing":
         probability = min(probability, 0.59)
@@ -113,6 +113,7 @@ def project_player(
         expected_minutes=minutes,
         posterior_sot_per90=round(adjusted_rate, 4),
         probability_at_least_one=round(probability, 6),
+        raw_probability_at_least_one=round(raw_probability, 6),
         estimated_popularity=popularity,
         future_value=round(_clamp(future_value, 0.0, 1.0), 4),
         win_score=0.0,

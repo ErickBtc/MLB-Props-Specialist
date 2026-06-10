@@ -2,8 +2,21 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from sot_survivor.models import ContextSnapshot, LineupStatus, Match, PlayerProfile, SurvivorState
-from sot_survivor.optimizer import rank_daily_players, simulate_candidate_win_score
+import pytest
+
+from sot_survivor.models import (
+    ContextSnapshot,
+    LineupStatus,
+    Match,
+    PlayerProfile,
+    SurvivorState,
+)
+from sot_survivor.optimizer import (
+    _recommendation_is_popularity_sensitive,
+    observed_field_daily_survival,
+    rank_daily_players,
+    simulate_candidate_win_score,
+)
 from sot_survivor.projection import project_player
 
 
@@ -190,3 +203,93 @@ def test_simulation_is_deterministic_for_same_seed() -> None:
     second = simulate_candidate_win_score(projection, 200, simulations=1_000, seed=99)
 
     assert first == second
+
+
+def test_projection_exposes_raw_probability_before_calibration() -> None:
+    profile = player("nor-haaland", "Erling Haaland", "Norway", sot=30)
+    calibrated = project_player(
+        profile,
+        MATCH,
+        context(profile.player_id),
+        future_value=0.4,
+        calibration={"intercept": -0.5, "slope": 1.0, "observations": 1000},
+    )
+
+    assert calibrated.raw_probability_at_least_one > calibrated.probability_at_least_one
+
+
+def test_observed_field_daily_survival_uses_history_average() -> None:
+    no_history = SurvivorState(initial_field_size=200, current_field_size=200)
+    assert observed_field_daily_survival(no_history) == 0.58
+
+    with_history = SurvivorState(
+        initial_field_size=200,
+        current_field_size=160,
+        field_history=(
+            {"date": "2026-06-11", "survival_pct": 80.0},
+            {"date": "2026-06-12", "survival_pct": 90.0},
+        ),
+    )
+    assert observed_field_daily_survival(with_history) == pytest.approx(0.85)
+
+
+def test_field_daily_survival_history_changes_win_score() -> None:
+    profile = player("nor-haaland", "Erling Haaland", "Norway", sot=30)
+    projection = project_player(profile, MATCH, context(profile.player_id), future_value=0.4)
+
+    low_survival = simulate_candidate_win_score(
+        projection, 200, simulations=2_000, seed=5, field_daily_survival=0.40
+    )
+    high_survival = simulate_candidate_win_score(
+        projection, 200, simulations=2_000, seed=5, field_daily_survival=0.90
+    )
+
+    assert high_survival < low_survival
+
+
+def test_recommendation_flags_popularity_sensitivity() -> None:
+    base = project_player(
+        player("nor-a", "Player A", "Norway", sot=30),
+        MATCH,
+        context("nor-a"),
+        future_value=0.0,
+    )
+    other = project_player(
+        player("irq-b", "Player B", "Iraq", sot=12),
+        MATCH,
+        context("irq-b"),
+        future_value=0.0,
+    )
+
+    candidate_a = replace(
+        base, probability_at_least_one=0.95, estimated_popularity=0.60, win_score=1.13709631
+    )
+    candidate_b = replace(
+        other, probability_at_least_one=0.80, estimated_popularity=0.15, win_score=1.23593862
+    )
+
+    sensitive = _recommendation_is_popularity_sensitive(
+        [candidate_b, candidate_a],
+        field_size=200,
+        simulations=4_000,
+        seed=42,
+        field_daily_survival=0.58,
+    )
+
+    assert sensitive is True
+
+
+def test_recommendation_not_flagged_with_single_candidate() -> None:
+    profile = player("nor-haaland", "Erling Haaland", "Norway", sot=30)
+    projection = project_player(profile, MATCH, context(profile.player_id), future_value=0.4)
+    projection = replace(projection, win_score=0.5)
+
+    sensitive = _recommendation_is_popularity_sensitive(
+        [projection],
+        field_size=200,
+        simulations=2_000,
+        seed=42,
+        field_daily_survival=0.58,
+    )
+
+    assert sensitive is False

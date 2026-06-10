@@ -8,9 +8,11 @@ import pytest
 
 from sot_survivor.backtest import (
     apply_walk_forward_calibration,
+    build_live_rows,
     build_walk_forward_rows,
     calibrate_probability,
     evaluate_backtest,
+    evaluate_backtest_by_position,
     fit_logit_calibration,
 )
 from sot_survivor.context import build_context_template, load_contexts
@@ -195,6 +197,52 @@ def test_logit_calibration_reduces_systematic_overconfidence() -> None:
 
     assert calibrated_high < 0.8
     assert 0 < calibration["slope"] < 1
+
+
+def test_evaluate_backtest_by_position_segments_metrics() -> None:
+    rows = [
+        {"position": "FW", "probability": 0.7, "outcome": 1},
+        {"position": "FW", "probability": 0.7, "outcome": 0},
+        {"position": "DF", "probability": 0.1, "outcome": 0},
+        {"position": "GK,DF", "probability": 0.05, "outcome": 0},
+    ]
+
+    metrics = evaluate_backtest_by_position(rows)
+
+    assert set(metrics) == {"FW", "DF", "GK"}
+    assert metrics["FW"]["observations"] == 2
+    assert metrics["DF"]["observations"] == 1
+    assert metrics["GK"]["observations"] == 1
+
+
+def test_build_live_rows_uses_raw_probability_from_graded_picks() -> None:
+    picks = [
+        {"date": "2026-06-11", "player_id": "p1", "status": "GRADED", "result": "SURVIVED"},
+        {"date": "2026-06-12", "player_id": "p2", "status": "PENDING", "result": ""},
+    ]
+    daily_rankings = {
+        "2026-06-11": {
+            "projections": [
+                {
+                    "player_id": "p1",
+                    "probability_at_least_one": 0.8,
+                    "raw_probability_at_least_one": 0.65,
+                },
+            ]
+        }
+    }
+
+    rows = build_live_rows(picks, daily_rankings, positions={"p1": "FW"})
+
+    assert rows == [
+        {
+            "date": "2026-06-11",
+            "player_id": "p1",
+            "position": "FW",
+            "probability": 0.65,
+            "outcome": 1,
+        },
+    ]
 
 
 def test_walk_forward_calibration_uses_only_prior_dates() -> None:

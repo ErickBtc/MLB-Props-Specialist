@@ -6,6 +6,7 @@ from typing import Any
 
 from sot_survivor.models import PlayerProfile
 from sot_survivor.probability import (
+    POSITION_PRIORS,
     gamma_poisson_at_least_one,
     posterior_shots_on_target_rate,
 )
@@ -177,3 +178,58 @@ def evaluate_backtest(rows: list[dict[str, Any]]) -> dict[str, float | int]:
         "brier": round(brier / count, 6),
         "log_loss": round(log_loss / count, 6),
     }
+
+
+def _position_bucket(position: str) -> str:
+    primary = str(position).split(",", 1)[0].strip().upper()
+    return primary if primary in POSITION_PRIORS else "MF"
+
+
+def evaluate_backtest_by_position(
+    rows: list[dict[str, Any]],
+) -> dict[str, dict[str, float | int]]:
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        grouped[_position_bucket(row.get("position", "MF"))].append(row)
+    return {position: evaluate_backtest(group) for position, group in grouped.items()}
+
+
+def build_live_rows(
+    picks: list[dict[str, Any]],
+    daily_rankings: dict[str, dict[str, Any]],
+    positions: dict[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    positions = positions or {}
+    rows: list[dict[str, Any]] = []
+    for pick in picks:
+        if pick.get("status") != "GRADED":
+            continue
+        date = str(pick.get("date"))
+        player_id = str(pick.get("player_id"))
+        ranking = daily_rankings.get(date) or {}
+        projected = next(
+            (
+                row
+                for row in ranking.get("projections", [])
+                if row.get("player_id") == player_id
+            ),
+            None,
+        )
+        if projected is None:
+            continue
+        probability = projected.get(
+            "raw_probability_at_least_one",
+            projected.get("probability_at_least_one"),
+        )
+        if probability is None:
+            continue
+        rows.append(
+            {
+                "date": date,
+                "player_id": player_id,
+                "position": positions.get(player_id, "MF"),
+                "probability": float(probability),
+                "outcome": int(pick.get("result") == "SURVIVED"),
+            }
+        )
+    return rows

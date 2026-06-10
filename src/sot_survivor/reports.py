@@ -18,6 +18,7 @@ REPORT_COLUMNS = [
     "expected_minutes",
     "posterior_sot_per90",
     "probability_at_least_one",
+    "raw_probability_at_least_one",
     "estimated_popularity",
     "future_value",
     "win_score",
